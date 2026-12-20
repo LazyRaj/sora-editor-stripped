@@ -25,6 +25,7 @@
 package io.github.rosemoe.sora.lang.styling
 
 import io.github.rosemoe.sora.lang.styling.line.LineAnchorStyle
+import io.github.rosemoe.sora.lang.styling.line.LineSideIcon
 
 /**
  * Provider for extra styles that are not language specific.
@@ -40,4 +41,12 @@ fun interface ExtraStylesProvider {
      * @param styles The list to add extra styles to.
      */
     fun getExtraStyles(line: Int, styles: MutableList<LineAnchorStyle>)
+
+    /**
+     * Whether this provider supplies [LineSideIcon]s.
+     * If true, the editor will reserve margin space in the text region offset for side hint icons.
+     *
+     * @return true if this provider provides side hint icons, false otherwise.
+     */
+    fun providesSideHintIcons(): Boolean = false
 }

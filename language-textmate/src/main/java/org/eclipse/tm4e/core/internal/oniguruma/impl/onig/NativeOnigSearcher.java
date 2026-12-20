@@ -17,6 +17,7 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.tm4e.core.TMException;
 import org.eclipse.tm4e.core.internal.oniguruma.OnigString;
 
+import java.lang.ref.Reference;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -52,8 +53,12 @@ class NativeOnigSearcher {
         final int byteOffset = source.getByteIndexOfChar(charOffset);
 
         if (NativeOnigConfig.isSearchInBatch()) {
-            var result = OnigNative.INSTANCE.regexSearchBatch(pointers, source.getCacheKey(), source.getUtf8Bytes(), byteOffset, source.bytesCount);
-            return result == null ? null : new NativeOnigResult(result, true);
+            try {
+                var result = OnigNative.INSTANCE.regexSearchBatch(pointers, source.getCacheKey(), source.getUtf8Bytes(), byteOffset, source.bytesCount);
+                return result == null ? null : new NativeOnigResult(result, true);
+            } finally {
+                Reference.reachabilityFence(regExps);
+            }
         }
 
         int bestLocation = 0;

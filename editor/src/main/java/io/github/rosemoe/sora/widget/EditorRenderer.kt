@@ -438,18 +438,9 @@ open class EditorRenderer(protected val editor: CodeEditor) {
         }
         val providers = editor.extraStylesProviders
         if (providers.isNotEmpty()) {
-            val first = editor.firstVisibleLine
-            val last = editor.lastVisibleLine
-            val extra = ArrayList<LineAnchorStyle>()
-            for (i in first..last) {
-                extra.clear()
-                for (j in providers.indices) {
-                    providers[j].getExtraStyles(i, extra)
-                }
-                for (s in extra) {
-                    if (s is LineSideIcon) {
-                        return true
-                    }
+            for (j in providers.indices) {
+                if (providers[j].providesSideHintIcons()) {
+                    return true
                 }
             }
         }

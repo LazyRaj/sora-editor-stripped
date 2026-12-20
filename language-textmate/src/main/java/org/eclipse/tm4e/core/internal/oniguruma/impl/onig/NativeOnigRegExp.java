@@ -19,6 +19,8 @@ import org.eclipse.tm4e.core.internal.oniguruma.OnigRegExp;
 import org.eclipse.tm4e.core.internal.oniguruma.OnigString;
 import org.eclipse.tm4e.core.internal.utils.StringUtils;
 
+import java.lang.ref.Reference;
+
 import io.github.rosemoe.oniguruma.OnigNative;
 
 public class NativeOnigRegExp implements OnigRegExp {
@@ -49,11 +51,12 @@ public class NativeOnigRegExp implements OnigRegExp {
      */
     @Override
     public @Nullable NativeOnigResult search(final OnigString str, final int startPosition) {
-        var result = OnigNative.INSTANCE.regexSearch(nativePtr, str.getCacheKey(), str.getUtf8Bytes(), startPosition, str.bytesCount);
-        if (result != null) {
-            return new NativeOnigResult(result);
+        try {
+            var result = OnigNative.INSTANCE.regexSearch(nativePtr, str.getCacheKey(), str.getUtf8Bytes(), startPosition, str.bytesCount);
+            return result == null ? null : new NativeOnigResult(result);
+        } finally {
+            Reference.reachabilityFence(this);
         }
-        return null;
     }
 
     @Override
