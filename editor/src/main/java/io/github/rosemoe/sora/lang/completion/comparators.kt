@@ -79,6 +79,14 @@ fun defaultComparator(a: CompletionItem, b: CompletionItem): Int {
 }
 
 fun snippetUpComparator(a: CompletionItem, b: CompletionItem): Int {
+    // Score takes precedence so exact/prefix snippets outrank unrelated symbols.
+    val p1Score = (a.extra as? SortedCompletionItem)?.score?.score ?: 0
+    val p2Score = (b.extra as? SortedCompletionItem)?.score?.score ?: 0
+    if (p1Score < p2Score) {
+        return 1
+    } else if (p1Score > p2Score) {
+        return -1
+    }
     if (a.kind != b.kind) {
         if (a.kind == CompletionItemKind.Snippet) {
             return 1

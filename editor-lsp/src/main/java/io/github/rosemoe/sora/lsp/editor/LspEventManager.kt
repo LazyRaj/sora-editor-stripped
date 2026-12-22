@@ -39,6 +39,8 @@ class LspEventManager(
     private val project: LspProject,
     private val editor: LspEditor
 ) {
+    internal val lspEditor: LspEditor
+        get() = editor
 
     private val eventEmitter = project.eventEmitter
     private val options = arrayListOf<Any>()

@@ -51,6 +51,8 @@ import org.eclipse.lsp4j.ColorProviderCapabilities
 import org.eclipse.lsp4j.CompletionCapabilities
 import org.eclipse.lsp4j.CompletionItemCapabilities
 import org.eclipse.lsp4j.DefinitionCapabilities
+import org.eclipse.lsp4j.DiagnosticCapabilities
+import org.eclipse.lsp4j.DiagnosticWorkspaceCapabilities
 import org.eclipse.lsp4j.DidChangeWatchedFilesCapabilities
 import org.eclipse.lsp4j.DocumentHighlightCapabilities
 import org.eclipse.lsp4j.ExecuteCommandCapabilities
@@ -343,6 +345,7 @@ class LanguageServerWrapper(
             symbol = SymbolCapabilities()
             workspaceFolders = true
             configuration = false
+            diagnostics = DiagnosticWorkspaceCapabilities(true)
         }
         val workspaceFolder = WorkspaceFolder().apply {
             uri = initParams.rootUri
@@ -375,6 +378,7 @@ class LanguageServerWrapper(
             synchronization =
                 SynchronizationCapabilities(true, true, true)
             publishDiagnostics = PublishDiagnosticsCapabilities(true)
+            diagnostic = DiagnosticCapabilities()
         }
 
         // Servers only send `$/progress` notifications when the client declares that it

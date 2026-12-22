@@ -32,8 +32,8 @@ import io.github.rosemoe.sora.lsp.events.EventContext
 import io.github.rosemoe.sora.lsp.events.EventType
 import io.github.rosemoe.sora.lsp.utils.createDocumentDiagnosticParams
 import kotlinx.coroutines.future.await
-import org.eclipse.lsp4j.DocumentDiagnosticReport
-import org.eclipse.lsp4j.RelatedFullDocumentDiagnosticReport
+import org.eclipse.lsp4j.jsonrpc.ResponseErrorException
+import org.eclipse.lsp4j.jsonrpc.messages.ResponseErrorCode
 import java.util.concurrent.CompletableFuture
 
 
@@ -55,13 +55,32 @@ class QueryDocumentDiagnosticsEvent : AsyncEventListener() {
 
         this.future = future
 
-
-        // If return null, create an empty report
-        val result = future.await() ?: DocumentDiagnosticReport(
-            RelatedFullDocumentDiagnosticReport(emptyList())
-        )
+        val result = try {
+            future.await()
+        } catch (e: Exception) {
+            if (isRetryableDiagnosticError(e)) {
+                context.put("retry", true)
+            }
+            null
+        } ?: return
 
         context.put("diagnostics", result)
+    }
+
+    private fun isRetryableDiagnosticError(error: Throwable): Boolean {
+        var current: Throwable? = error
+        while (current != null) {
+            if (current is ResponseErrorException) {
+                val code = current.responseError?.code
+                if (code == ResponseErrorCode.ServerCancelled.value ||
+                    code == ResponseErrorCode.ContentModified.value
+                ) {
+                    return true
+                }
+            }
+            current = current.cause
+        }
+        return false
     }
 
     override fun dispose() {

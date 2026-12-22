@@ -31,7 +31,6 @@ import io.github.rosemoe.sora.lang.EmptyLanguage
 import io.github.rosemoe.sora.lang.Language
 import io.github.rosemoe.sora.lang.analysis.AnalyzeManager
 import io.github.rosemoe.sora.lang.completion.CompletionCancelledException
-import io.github.rosemoe.sora.lang.completion.CompletionHelper
 import io.github.rosemoe.sora.lang.completion.CompletionItem
 import io.github.rosemoe.sora.lang.completion.CompletionPublisher
 import io.github.rosemoe.sora.lang.completion.createCompletionItemComparator
@@ -48,11 +47,11 @@ import io.github.rosemoe.sora.lsp.requests.Timeout
 import io.github.rosemoe.sora.lsp.requests.Timeouts
 import io.github.rosemoe.sora.text.CharPosition
 import io.github.rosemoe.sora.text.ContentReference
-import io.github.rosemoe.sora.util.MyCharacter
 import io.github.rosemoe.sora.widget.SymbolPairMatch
 import kotlinx.coroutines.future.future
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
-import kotlin.math.min
+import kotlin.time.Duration.Companion.milliseconds
 
 
 class LspLanguage(var editor: LspEditor) : Language {
@@ -100,22 +99,20 @@ class LspLanguage(var editor: LspEditor) : Language {
 
         val prefixLength = prefix.length
 
-        val documentChangeEvent =
-            editor.eventManager.getEventListener<DocumentChangeEvent>() ?: return
-
-        val documentChangeFuture =
-            documentChangeEvent.future
-
-        if (documentChangeFuture?.isDone == false || documentChangeFuture?.isCompletedExceptionally == false || documentChangeFuture?.isCancelled == false) {
-            runCatching {
-                documentChangeFuture.get(Timeout[Timeouts.WILLSAVE, editor].toLong(), TimeUnit.MILLISECONDS)
-            }
-        }
+        if (editor.eventManager.getEventListener<DocumentChangeEvent>() == null) return
 
         val completionList = ArrayList<CompletionItem>()
 
+        val syncTimeoutMs = Timeout[Timeouts.WILLSAVE, editor].toLong()
         val serverResultCompletionItems =
             editor.coroutineScope.future {
+                // Ensure the latest keystroke's didChange finishes before requesting completion.
+                val pendingJob = editor.pendingDidChangeJob
+                if (pendingJob != null && !pendingJob.isCompleted) {
+                    withTimeoutOrNull(syncTimeoutMs.milliseconds) {
+                        pendingJob.join()
+                    }
+                }
                 editor.eventManager.emitAsync(EventType.completion, position)
                     .getOrNull<List<org.eclipse.lsp4j.CompletionItem>>("completion-items")
                     ?: emptyList()
@@ -124,6 +121,7 @@ class LspLanguage(var editor: LspEditor) : Language {
         try {
             serverResultCompletionItems
                 .thenAccept { completions ->
+                    completionList.ensureCapacity(completions.size)
                     completions.forEach { completionItem: org.eclipse.lsp4j.CompletionItem ->
                         completionList.add(
                             completionItemProvider.createCompletionItem(
@@ -138,42 +136,30 @@ class LspLanguage(var editor: LspEditor) : Language {
                     throw CompletionCancelledException(throwable.message)
                 }.get(Timeout[Timeouts.COMPLETION, editor].toLong(), TimeUnit.MILLISECONDS)
         } catch (e: InterruptedException) {
-            return
+            serverResultCompletionItems.cancel(true)
+            throw CompletionCancelledException(e.message)
         }
 
         filterCompletionItems(content, position, completionList).let { filteredList ->
+            publisher.updateThreshold = Int.MAX_VALUE
             publisher.setComparator(createCompletionItemComparator(filteredList))
             publisher.addItems(filteredList)
         }
-
-        publisher.updateList()
     }
 
+    // Stop at any non-identifier char so directives (#include), quotes, and operators filter cleanly.
     private fun computePrefix(text: ContentReference, position: CharPosition): String {
-        val triggers = editor.completionTriggers.filterNot { trigger ->
-            trigger.length == 1 && trigger[0].isLetterOrDigit()
-        }
-        if (triggers.isEmpty()) {
-            return CompletionHelper.computePrefix(text, position) { key: Char ->
-                MyCharacter.isJavaIdentifierPart(key)
-            }
-        }
-
-        val delimiters = triggers.toMutableList().apply {
-            addAll(listOf(" ", "\t", "\n", "\r"))
-        }
-
-        val s = StringBuilder()
-
         val line = text.getLine(position.line)
-        for (i in min(line.lastIndex, position.column - 1) downTo 0) {
-            val char = line[i]
-            if (delimiters.contains(char.toString())) {
-                return s.reverse().toString()
+        val end = position.column.coerceIn(0, line.length)
+        var start = end
+        while (start > 0) {
+            val ch = line[start - 1]
+            if (!(ch.isLetterOrDigit() || ch == '_')) {
+                break
             }
-            s.append(char)
+            start--
         }
-        return s.toString()
+        return if (start < end) line.subSequence(start, end).toString() else ""
     }
 
     override fun getIndentAdvance(content: ContentReference, line: Int, column: Int): Int {

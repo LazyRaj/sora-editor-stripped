@@ -239,15 +239,20 @@ class AggregatedRequestManager(
         if (futures.isEmpty()) {
             return null
         }
-        return CompletableFuture.allOf(*futures.toTypedArray()).thenApply {
+        return CompletableFuture.allOf(*futures.toTypedArray()).handle { _, _ ->
             val diagnostics = mutableListOf<Diagnostic>()
             val relatedDocsMap =
                 LinkedHashMap<String, Either<FullDocumentDiagnosticReport, UnchangedDocumentDiagnosticReport>>()
             var aggregatedResultId: String? = null
+            var hasFullReport = false
             var fallbackUnchanged: RelatedUnchangedDocumentDiagnosticReport? = null
+            var firstFailure: Throwable? = null
             for (future in futures) {
-                val report = runCatching { future.join() }.getOrNull() ?: continue
+                val report = runCatching { future.join() }
+                    .onFailure { if (firstFailure == null) firstFailure = it }
+                    .getOrNull() ?: continue
                 if (report.isRelatedFullDocumentDiagnosticReport) {
+                    hasFullReport = true
                     val fullReport = report.relatedFullDocumentDiagnosticReport
                     if (aggregatedResultId == null) {
                         aggregatedResultId = fullReport.resultId
@@ -260,7 +265,7 @@ class AggregatedRequestManager(
                     fallbackUnchanged = report.relatedUnchangedDocumentDiagnosticReport
                 }
             }
-            if (diagnostics.isNotEmpty()) {
+            if (hasFullReport) {
                 val aggregatedFull = RelatedFullDocumentDiagnosticReport().apply {
                     items = diagnostics.toList()
                     resultId = aggregatedResultId
@@ -268,9 +273,15 @@ class AggregatedRequestManager(
                         relatedDocuments = LinkedHashMap(relatedDocsMap)
                     }
                 }
-                return@thenApply DocumentDiagnosticReport(aggregatedFull)
+                return@handle DocumentDiagnosticReport(aggregatedFull)
             }
-            fallbackUnchanged?.let { DocumentDiagnosticReport(it) }
+            if (fallbackUnchanged != null) {
+                return@handle DocumentDiagnosticReport(fallbackUnchanged)
+            }
+            // Propagate server cancellation / failure when no server produced a report so
+            // callers can honor LSP 3.17 retry semantics.
+            firstFailure?.let { throw it }
+            null
         }
     }
 

@@ -103,8 +103,8 @@ open class DiagnosticsContainer(
         }
         val length = insertEnd - insertStart
         for (region in regions) {
-            // Type 1, text is inserted inside a diagnostic
-            if (region.startIndex <= insertStart && region.endIndex >= insertStart) {
+            // Expand only when inserting strictly inside so typing after an error never stretches it.
+            if (region.startIndex <= insertStart && region.endIndex > insertStart) {
                 region.endIndex += length
             }
             // Type 2, text is inserted before a diagnostic

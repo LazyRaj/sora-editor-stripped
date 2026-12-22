@@ -26,6 +26,7 @@
 
 package io.github.rosemoe.sora.lsp.editor
 
+import android.util.Log
 import androidx.annotation.WorkerThread
 import io.github.rosemoe.sora.annotations.Experimental
 import io.github.rosemoe.sora.lang.Language
@@ -34,6 +35,7 @@ import io.github.rosemoe.sora.lsp.client.languageserver.wrapper.LanguageServerWr
 import io.github.rosemoe.sora.lsp.editor.format.LspFormatter
 import io.github.rosemoe.sora.lsp.events.EventType
 import io.github.rosemoe.sora.lsp.events.diagnostics.publishDiagnostics
+import io.github.rosemoe.sora.lsp.events.diagnostics.queryDocumentDiagnostics
 import io.github.rosemoe.sora.lsp.events.document.documentClose
 import io.github.rosemoe.sora.lsp.events.document.documentOpen
 import io.github.rosemoe.sora.lsp.events.document.documentSave
@@ -50,14 +52,17 @@ import io.github.rosemoe.sora.lsp.utils.clearVersions
 import io.github.rosemoe.sora.text.CharPosition
 import io.github.rosemoe.sora.widget.CodeEditor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.future.future
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.eclipse.lsp4j.CodeAction
 import org.eclipse.lsp4j.ColorInformation
 import org.eclipse.lsp4j.Command
 import org.eclipse.lsp4j.Diagnostic
+import org.eclipse.lsp4j.DocumentDiagnosticReport
 import org.eclipse.lsp4j.DocumentHighlight
 import org.eclipse.lsp4j.Hover
 import org.eclipse.lsp4j.Location
@@ -90,7 +95,16 @@ class LspEditor(
     @Volatile
     private var isClosed = false
 
+    @Volatile
+    internal var pendingDidChangeJob: Job? = null
+
     private val disposeLock = Any()
+
+    @Volatile
+    private var diagnosticsRefreshJob: Job? = null
+
+    @Volatile
+    private var diagnosticsRetryAttempt = 0
 
     val eventManager = LspEventManager(project, this)
 
@@ -244,6 +258,9 @@ class LspEditor(
             requestDocumentColor()
 
             status = LspEditorStatus.CONNECTED
+            if (capabilities.diagnosticProvider != null) {
+                scheduleDiagnosticsRefresh(delayMs = 0L)
+            }
         }.onFailure {
             if (throwException) {
                 status = LspEditorStatus.DISCONNECTED
@@ -338,6 +355,11 @@ class LspEditor(
      */
     suspend fun saveDocument() {
         eventManager.emitAsync(EventType.documentSave)
+        if (requestManager.capabilities?.diagnosticProvider != null) {
+            coroutineScope.launch(Dispatchers.IO) {
+                requestDocumentDiagnostics()
+            }
+        }
     }
 
     @WorkerThread
@@ -491,13 +513,54 @@ class LspEditor(
         return requestManager.request(method, parameter)
     }
 
-    fun onDiagnosticsUpdate() {
-        publishDiagnostics(diagnostics)
+    /**
+     * Schedules a debounced pull-diagnostics request so bursts of
+     * `workspace/diagnostic/refresh` notifications coalesce into one request.
+     */
+    internal fun scheduleDiagnosticsRefresh(delayMs: Long = 200L) {
+        diagnosticsRefreshJob?.cancel()
+        diagnosticsRefreshJob = coroutineScope.launch(Dispatchers.IO) {
+            if (delayMs > 0L) {
+                delay(delayMs)
+            }
+            if (!isConnected) return@launch
+            requestDocumentDiagnostics()
+        }
     }
 
-    private fun publishDiagnostics(diagnostics: List<Diagnostic>) {
+    suspend fun requestDocumentDiagnostics() {
+        val context = eventManager.emitAsync(EventType.queryDocumentDiagnostics)
+        if (context.getOrNull<Boolean>("retry") == true) {
+            val attempt = diagnosticsRetryAttempt
+            if (attempt < 4) {
+                diagnosticsRetryAttempt = attempt + 1
+                val backoffMs = 250L * (attempt + 1)
+                scheduleDiagnosticsRefresh(delayMs = backoffMs)
+            }
+            return
+        }
+        val report = context.getOrNull<DocumentDiagnosticReport>("diagnostics")
+            ?: return
+        diagnosticsRetryAttempt = 0
+        if (report.isRelatedUnchangedDocumentDiagnosticReport) {
+            return
+        }
+        if (report.isRelatedFullDocumentDiagnosticReport) {
+            project.diagnosticsContainer.setDiagnostics(uri, report.left.items ?: emptyList())
+            onDiagnosticsUpdate()
+        }
+    }
+
+    fun onDiagnosticsUpdate(version: Int? = null) {
+        publishDiagnostics(diagnostics, version)
+    }
+
+    private fun publishDiagnostics(diagnostics: List<Diagnostic>, version: Int? = null) {
         eventManager.emit(EventType.publishDiagnostics) {
             put("data", diagnostics)
+            if (version != null) {
+                put("version", version)
+            }
         }
     }
 
@@ -554,6 +617,8 @@ class LspEditor(
                 // throw IllegalStateException("Editor is already closed")
             }
             disconnect()
+            diagnosticsRefreshJob?.cancel()
+            diagnosticsRefreshJob = null
             _currentEditor.clear()
             clearVersions {
                 it == this.uri

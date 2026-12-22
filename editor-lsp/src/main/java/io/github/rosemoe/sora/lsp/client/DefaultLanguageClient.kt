@@ -25,12 +25,15 @@
 package io.github.rosemoe.sora.lsp.client
 
 import android.util.Log
+import io.github.rosemoe.sora.lsp.editor.LspEditor
 import io.github.rosemoe.sora.lsp.events.EventContext
 import io.github.rosemoe.sora.lsp.events.EventType
 import io.github.rosemoe.sora.lsp.events.workspace.workSpaceApplyEdit
-
-
+import io.github.rosemoe.sora.lsp.utils.FileUri
+import io.github.rosemoe.sora.lsp.utils.getLastDiagnosticVersion
+import io.github.rosemoe.sora.lsp.utils.recordDiagnosticVersion
 import io.github.rosemoe.sora.lsp.utils.toFileUri
+import kotlinx.coroutines.launch
 import org.eclipse.lsp4j.ApplyWorkspaceEditParams
 import org.eclipse.lsp4j.ApplyWorkspaceEditResponse
 import org.eclipse.lsp4j.ConfigurationParams
@@ -46,6 +49,7 @@ import org.eclipse.lsp4j.WorkDoneProgressCreateParams
 import org.eclipse.lsp4j.WorkspaceFolder
 import org.eclipse.lsp4j.jsonrpc.Endpoint
 import org.eclipse.lsp4j.services.LanguageClient
+import java.io.File
 import java.net.URI
 import java.util.concurrent.CompletableFuture
 
@@ -106,24 +110,42 @@ open class DefaultLanguageClient(protected val context: ClientContext) :
     override fun publishDiagnostics(publishDiagnosticsParams: PublishDiagnosticsParams) {
         val project = context.project ?: return
         val diagnosticsContainer = project.diagnosticsContainer
-        val uri = URI(publishDiagnosticsParams.uri).toFileUri()
+        val rawUri = URI(publishDiagnosticsParams.uri).toFileUri()
+        val editor = resolveEditor(rawUri)
+        val targetUri = editor?.uri ?: rawUri
 
-        val serverName = context.serverName
-        diagnosticsContainer.clearDiagnostics(uri)
+        val incomingVersion = publishDiagnosticsParams.version
+        val incomingDiagnostics = publishDiagnosticsParams.diagnostics
+        val lastVer = getLastDiagnosticVersion(targetUri)
+        if (incomingVersion != null) {
+            if (incomingVersion < lastVer) {
+                return
+            }
+            recordDiagnosticVersion(targetUri, incomingVersion)
+        }
 
-        diagnosticsContainer.addDiagnostics(
-            uri,
-            publishDiagnosticsParams.diagnostics
-        )
+        diagnosticsContainer.setDiagnostics(targetUri, incomingDiagnostics)
 
-        val editor = context.getEditor(uri)
-
-        editor?.onDiagnosticsUpdate()
+        editor?.onDiagnosticsUpdate(incomingVersion)
     }
 
     override fun refreshDiagnostics(): CompletableFuture<Void> {
-        //TODO: support it.
+        val project = context.project ?: return CompletableFuture.completedFuture(null)
+        project.getEditors().forEach { editor ->
+            if (editor.isConnected) {
+                editor.scheduleDiagnosticsRefresh()
+            }
+        }
         return CompletableFuture.completedFuture(null)
+    }
+
+    private fun resolveEditor(uri: FileUri): LspEditor? {
+        context.getEditor(uri)?.let { return it }
+        val project = context.project ?: return null
+        val canonical = runCatching { File(uri.path).canonicalPath }.getOrNull() ?: return null
+        return project.getEditors().firstOrNull { candidate ->
+            runCatching { File(candidate.uri.path).canonicalPath }.getOrNull() == canonical
+        }
     }
 
     override fun showMessage(messageParams: MessageParams) {

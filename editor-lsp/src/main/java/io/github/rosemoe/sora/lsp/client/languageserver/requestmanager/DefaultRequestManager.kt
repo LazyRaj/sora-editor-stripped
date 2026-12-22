@@ -413,7 +413,11 @@ class DefaultRequestManager(
     override fun didSave(params: DidSaveTextDocumentParams) {
         if (checkStatus()) {
             try {
-                if (textDocumentOptions?.save != null) {
+                val saveOption = textDocumentOptions?.save ?: return
+                if (saveOption.left == true || saveOption.right != null) {
+                    if (saveOption.right?.includeText != true) {
+                        params.text = null
+                    }
                     textDocumentService.didSave(params)
                 }
             } catch (e: Exception) {
@@ -596,7 +600,7 @@ class DefaultRequestManager(
         if (LspFeature.Diagnostics in disabledFeatures) return null
         return if (checkStatus()) {
             try {
-                if (serverCapabilities.diagnosticProvider?.isInterFileDependencies == true || serverCapabilities.diagnosticProvider?.isWorkspaceDiagnostics == true) {
+                if (serverCapabilities.diagnosticProvider != null) {
                     textDocumentService.diagnostic(
                         params
                     )

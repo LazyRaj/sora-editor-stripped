@@ -82,45 +82,66 @@ import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 import kotlin.math.max
 import kotlin.math.min
 
+internal fun View.clearViewTreeOwners() {
+    setViewTreeLifecycleOwner(null)
+    setViewTreeViewModelStoreOwner(null)
+    setViewTreeSavedStateRegistryOwner(null)
+    val root = rootView
+    if (root != null && root !== this) {
+        root.setViewTreeLifecycleOwner(null)
+        root.setViewTreeViewModelStoreOwner(null)
+        root.setViewTreeSavedStateRegistryOwner(null)
+    }
+}
+
 internal fun View.attachViewTreeOwnersFrom(anchor: View?) {
-    val ctx = this.context
-    val lifecycleOwner = (anchor?.findViewTreeLifecycleOwner())
-        ?: (anchor?.context?.findLifecycleOwner())
-        ?: (ctx.findLifecycleOwner())
-
-    val viewModelStoreOwner = (anchor?.findViewTreeViewModelStoreOwner())
-        ?: (anchor?.context?.findViewModelStoreOwner())
-        ?: (ctx.findViewModelStoreOwner())
-
-    val savedStateOwner = (anchor?.findViewTreeSavedStateRegistryOwner())
-        ?: (anchor?.context?.findSavedStateRegistryOwner())
-        ?: (ctx.findSavedStateRegistryOwner())
+    val anchorRef = java.lang.ref.WeakReference(anchor)
 
     fun applyOwners(target: View) {
-        if (lifecycleOwner != null && target.findViewTreeLifecycleOwner() == null) {
-            target.setViewTreeLifecycleOwner(lifecycleOwner)
+        val currentAnchor = anchorRef.get()
+        val ctx = target.context
+        val lifecycleOwner = currentAnchor?.findViewTreeLifecycleOwner()
+            ?: currentAnchor?.context?.findLifecycleOwner()
+            ?: ctx.findLifecycleOwner()
+        val viewModelStoreOwner = currentAnchor?.findViewTreeViewModelStoreOwner()
+            ?: currentAnchor?.context?.findViewModelStoreOwner()
+            ?: ctx.findViewModelStoreOwner()
+        val savedStateOwner = currentAnchor?.findViewTreeSavedStateRegistryOwner()
+            ?: currentAnchor?.context?.findSavedStateRegistryOwner()
+            ?: ctx.findSavedStateRegistryOwner()
+
+        val root = target.rootView
+        if (lifecycleOwner != null) {
+            if (target.findViewTreeLifecycleOwner() !== lifecycleOwner) {
+                target.setViewTreeLifecycleOwner(lifecycleOwner)
+            }
+            if (root != null && root !== target && root.findViewTreeLifecycleOwner() !== lifecycleOwner) {
+                root.setViewTreeLifecycleOwner(lifecycleOwner)
+            }
         }
-        if (viewModelStoreOwner != null && target.findViewTreeViewModelStoreOwner() == null) {
-            target.setViewTreeViewModelStoreOwner(viewModelStoreOwner)
+        if (viewModelStoreOwner != null) {
+            if (target.findViewTreeViewModelStoreOwner() !== viewModelStoreOwner) {
+                target.setViewTreeViewModelStoreOwner(viewModelStoreOwner)
+            }
+            if (root != null && root !== target && root.findViewTreeViewModelStoreOwner() !== viewModelStoreOwner) {
+                root.setViewTreeViewModelStoreOwner(viewModelStoreOwner)
+            }
         }
-        if (savedStateOwner != null && target.findViewTreeSavedStateRegistryOwner() == null) {
-            target.setViewTreeSavedStateRegistryOwner(savedStateOwner)
+        if (savedStateOwner != null) {
+            if (target.findViewTreeSavedStateRegistryOwner() !== savedStateOwner) {
+                target.setViewTreeSavedStateRegistryOwner(savedStateOwner)
+            }
+            if (root != null && root !== target && root.findViewTreeSavedStateRegistryOwner() !== savedStateOwner) {
+                root.setViewTreeSavedStateRegistryOwner(savedStateOwner)
+            }
         }
     }
 
     applyOwners(this)
-    val root = this.rootView
-    if (root != null && root !== this) {
-        applyOwners(root)
-    }
 
     addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) {
             applyOwners(v)
-            val currentRoot = v.rootView
-            if (currentRoot != null && currentRoot !== v) {
-                applyOwners(currentRoot)
-            }
         }
 
         override fun onViewDetachedFromWindow(v: View) {}
@@ -201,13 +222,14 @@ class ComposeCompletionItemAdapter(
  * - `selectedItem: CompletionItem?`: the currently highlighted item (e.g. from keyboard navigation)
  */
 class ComposeCompletionLayout(
-    private val parentCompositionContext: CompositionContext? = null,
+    private var parentCompositionContext: CompositionContext? = null,
     content: @Composable (isAboveTheCursor: Boolean, items: List<CompletionItem>, onItemClick: (CompletionItem) -> Unit, selectedItem: CompletionItem?) -> Unit
 ) : CompletionLayout {
 
     private var editorAutoCompletion: EditorAutoCompletion? = null
     private var dummyListView: ListView? = null
     private var dataSetObserver: DataSetObserver? = null
+    private var composeView: ComposeView? = null
 
     var itemsState by mutableStateOf<List<CompletionItem>>(emptyList())
     var selectedPositionState by mutableIntStateOf(-1)
@@ -293,7 +315,7 @@ class ComposeCompletionLayout(
         }
         dummyListView = lv
 
-        val composeView = ComposeView(context).apply {
+        val view = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
             if (parentCompositionContext != null) {
                 setParentCompositionContext(parentCompositionContext)
@@ -303,7 +325,7 @@ class ComposeCompletionLayout(
             }
         }
 
-        composeView.setContent {
+        view.setContent {
             val items = itemsState
             val selectedIndex = selectedPositionState
             val isAbove = isAboveTheCursor
@@ -320,7 +342,23 @@ class ComposeCompletionLayout(
             contentState(isAbove, items, onItemClick, selectedItem)
         }
 
-        return composeView
+        composeView = view
+        return view
+    }
+
+    /** Detaches adapter observers and drops Activity-scoped Compose/ViewTree references. */
+    fun release() {
+        val observer = dataSetObserver
+        if (observer != null) {
+            runCatching { editorAutoCompletion?.adapter?.unregisterDataSetObserver(observer) }
+            dataSetObserver = null
+        }
+        composeView?.disposeComposition()
+        composeView?.clearViewTreeOwners()
+        composeView = null
+        dummyListView = null
+        editorAutoCompletion = null
+        parentCompositionContext = null
     }
 }
 
@@ -463,7 +501,7 @@ interface TextActionScope {
  */
 class ComposeTextActionWindow(
     editor: CodeEditor,
-    private val parentCompositionContext: CompositionContext? = null,
+    private var parentCompositionContext: CompositionContext? = null,
     actionContent: @Composable (TextActionScope) -> Unit
 ) : EditorTextActionWindow(editor) {
 
@@ -507,6 +545,16 @@ class ComposeTextActionWindow(
         composeView.setContent {
             actionContentState(scopeState)
         }
+    }
+
+    /** Releases editor listeners and Activity-scoped Compose/ViewTree references. */
+    fun release() {
+        dismiss()
+        unregister()
+        composeView.disposeComposition()
+        composeView.clearViewTreeOwners()
+        clearViewTreeOwners(composeView)
+        parentCompositionContext = null
     }
 
     private fun createScope(): TextActionScope = object : TextActionScope {
@@ -664,7 +712,7 @@ interface DiagnosticTooltipScope {
  * inside [DiagnosticTooltipScope].
  */
 class ComposeDiagnosticTooltipLayout(
-    private val parentCompositionContext: CompositionContext? = null,
+    private var parentCompositionContext: CompositionContext? = null,
     tooltipContent: @Composable (DiagnosticTooltipScope) -> Unit
 ) : DiagnosticTooltipLayout {
 
@@ -718,6 +766,15 @@ class ComposeDiagnosticTooltipLayout(
     override fun renderDiagnostic(diagnostic: DiagnosticDetail?, region: DiagnosticRegion?) {
         currentDiagnostic = diagnostic
         currentRegion = region
+    }
+
+    /** Drops Activity-scoped Compose/ViewTree references when the hosting editor detaches. */
+    fun release() {
+        composeView?.disposeComposition()
+        composeView?.clearViewTreeOwners()
+        composeView = null
+        hostWindow = null
+        parentCompositionContext = null
     }
 
     override fun measureContent(maxWidth: Int, maxHeight: Int): Pair<Int, Int> {

@@ -114,7 +114,9 @@ class WorkSpaceApplyEditEvent : EventListener {
         changes.forEach { (uri, textEdits) ->
             val fileUri = uri.toURI().toFileUri()
             val editor =
-                project.getEditor(uri) ?: throw LSPException("The url $uri is not opened.")
+                project.getEditor(fileUri)
+                    ?: project.getEditor(uri)
+                    ?: throw LSPException("The url $uri is not opened.")
 
 
             applySingleChange(editor, fileUri, textEdits)

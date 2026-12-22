@@ -333,6 +333,25 @@ fun CodeEditorCompose(
             },
             onRelease = { editor ->
                 editor.hideEditorWindows()
+                val autoComp = editor.getComponent(EditorAutoCompletion::class.java)
+                val currentCompletionLayout = autoComp.layout
+                if (currentCompletionLayout is ComposeCompletionLayout) {
+                    currentCompletionLayout.release()
+                    autoComp.setLayout(io.github.rosemoe.sora.widget.component.DefaultCompletionLayout())
+                }
+                val currentActionWindow = editor.getComponent(EditorTextActionWindow::class.java)
+                if (currentActionWindow is ComposeTextActionWindow) {
+                    currentActionWindow.release()
+                    editor.replaceComponent(
+                        EditorTextActionWindow::class.java,
+                        EditorTextActionWindow(editor)
+                    )
+                }
+                val currentTooltipLayout = editor.diagnosticTooltip?.layout
+                if (currentTooltipLayout is ComposeDiagnosticTooltipLayout) {
+                    currentTooltipLayout.release()
+                    editor.diagnosticTooltip?.layout = DefaultDiagnosticTooltipLayout()
+                }
                 (editor.parent as? ViewGroup)?.removeView(editor)
                 state.notifyDetachedFromView(editor)
             }

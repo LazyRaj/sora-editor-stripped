@@ -42,6 +42,7 @@ import androidx.savedstate.findViewTreeSavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import io.github.rosemoe.sora.event.EventReceiver
 import io.github.rosemoe.sora.event.ScrollEvent
+import io.github.rosemoe.sora.event.SubscriptionReceipt
 import io.github.rosemoe.sora.widget.CodeEditor
 import kotlin.math.abs
 import kotlin.math.max
@@ -88,6 +89,7 @@ open class EditorPopupWindow(
     private val editorLayoutChangeListener: View.OnLayoutChangeListener
     private var registerFlag = false
     private var registered = false
+    private var scrollSubscription: SubscriptionReceipt<ScrollEvent>? = null
     private var layoutChangeListenerRegistered = false
     var parentView: View = editor
 
@@ -147,7 +149,7 @@ open class EditorPopupWindow(
      */
     fun register() {
         if (!registered) {
-            editor.subscribeEvent(ScrollEvent::class.java, scrollListener)
+            scrollSubscription = editor.subscribeEvent(ScrollEvent::class.java, scrollListener)
             registered = true
         }
         if (isFeatureEnabled(FEATURE_DISMISS_WHEN_OBSCURING_CURSOR) && !layoutChangeListenerRegistered) {
@@ -162,6 +164,9 @@ open class EditorPopupWindow(
      */
     fun unregister() {
         registerFlag = false
+        scrollSubscription?.unsubscribe()
+        scrollSubscription = null
+        registered = false
         if (layoutChangeListenerRegistered) {
             editor.removeOnLayoutChangeListener(editorLayoutChangeListener)
             layoutChangeListenerRegistered = false
@@ -260,10 +265,10 @@ open class EditorPopupWindow(
         val lifecycleOwner = editor.findViewTreeLifecycleOwner()
             ?: editor.context.findLifecycleOwner()
         if (lifecycleOwner != null) {
-            if (decorView.findViewTreeLifecycleOwner() == null) {
+            if (decorView.findViewTreeLifecycleOwner() !== lifecycleOwner) {
                 decorView.setViewTreeLifecycleOwner(lifecycleOwner)
             }
-            if (view.findViewTreeLifecycleOwner() == null) {
+            if (view.findViewTreeLifecycleOwner() !== lifecycleOwner) {
                 view.setViewTreeLifecycleOwner(lifecycleOwner)
             }
         }
@@ -271,10 +276,10 @@ open class EditorPopupWindow(
         val viewModelStoreOwner = editor.findViewTreeViewModelStoreOwner()
             ?: editor.context.findViewModelStoreOwner()
         if (viewModelStoreOwner != null) {
-            if (decorView.findViewTreeViewModelStoreOwner() == null) {
+            if (decorView.findViewTreeViewModelStoreOwner() !== viewModelStoreOwner) {
                 decorView.setViewTreeViewModelStoreOwner(viewModelStoreOwner)
             }
-            if (view.findViewTreeViewModelStoreOwner() == null) {
+            if (view.findViewTreeViewModelStoreOwner() !== viewModelStoreOwner) {
                 view.setViewTreeViewModelStoreOwner(viewModelStoreOwner)
             }
         }
@@ -282,12 +287,26 @@ open class EditorPopupWindow(
         val savedStateRegistryOwner = editor.findViewTreeSavedStateRegistryOwner()
             ?: editor.context.findSavedStateRegistryOwner()
         if (savedStateRegistryOwner != null) {
-            if (decorView.findViewTreeSavedStateRegistryOwner() == null) {
+            if (decorView.findViewTreeSavedStateRegistryOwner() !== savedStateRegistryOwner) {
                 decorView.setViewTreeSavedStateRegistryOwner(savedStateRegistryOwner)
             }
-            if (view.findViewTreeSavedStateRegistryOwner() == null) {
+            if (view.findViewTreeSavedStateRegistryOwner() !== savedStateRegistryOwner) {
                 view.setViewTreeSavedStateRegistryOwner(savedStateRegistryOwner)
             }
+        }
+    }
+
+    /** Clears ViewTree owner tags from this popup's content and root views so destroyed Activities can be GC'd. */
+    fun clearViewTreeOwners(target: View? = window.contentView) {
+        val view = target ?: return
+        view.setViewTreeLifecycleOwner(null)
+        view.setViewTreeViewModelStoreOwner(null)
+        view.setViewTreeSavedStateRegistryOwner(null)
+        val decorView = view.rootView
+        if (decorView != null && decorView !== view) {
+            decorView.setViewTreeLifecycleOwner(null)
+            decorView.setViewTreeViewModelStoreOwner(null)
+            decorView.setViewTreeSavedStateRegistryOwner(null)
         }
     }
 

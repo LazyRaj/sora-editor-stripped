@@ -40,27 +40,88 @@ import io.github.rosemoe.sora.lsp.events.highlight.documentHighlight
 import io.github.rosemoe.sora.lsp.events.hover.hover
 import io.github.rosemoe.sora.lsp.events.signature.signatureHelp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.eclipse.lsp4j.DocumentDiagnosticReport
+import java.util.concurrent.atomic.AtomicLong
 
 private const val DIAGNOSTIC_QUERY_SOURCE = "sora.lsp.query"
 
 
 class LspEditorContentChangeEvent(private val editor: LspEditor) :
     EventReceiver<ContentChangeEvent> {
+
+    @Volatile
+    private var pendingDidChangeJob: Job? = null
+    private val changeSequence = AtomicLong(0L)
+
     override fun onReceive(event: ContentChangeEvent, unsubscribe: Unsubscribe) {
         if (!editor.isConnected) {
             return
         }
 
-        editor.coroutineScope.launch(Dispatchers.IO) {
-            // send to server
+        val editStart = minOf(event.changeStart.index, event.changeEnd.index)
+        val editEnd = maxOf(event.changeStart.index, event.changeEnd.index)
+        editor.uiDelegate.clearDiagnosticsInRange(editStart, editEnd)
+
+        // Strictly serialize ONLY textDocument/didChange in FIFO keystroke order so slow
+        // follow-up queries (hover, inlay hints, diagnostics) never block subsequent edits
+        // or completion requests.
+        val previousDidChange = pendingDidChangeJob
+        val seq = changeSequence.incrementAndGet()
+        val didChangeJob = editor.coroutineScope.launch(Dispatchers.IO) {
+            previousDidChange?.join()
             editor.eventManager.emitAsync(EventType.documentChange, event)
+        }
+        pendingDidChangeJob = didChangeJob
+        editor.pendingDidChangeJob = didChangeJob
+
+        // Pull diagnostics shortly after didChange so rapid typing coalesces cleanly
+        // without waiting on hover/hints/colors.
+        editor.coroutineScope.launch(Dispatchers.IO) {
+            didChangeJob.join()
+            delay(80L)
+            if (changeSequence.get() != seq) {
+                return@launch
+            }
+
+            val diagnostics =
+                editor.eventManager.emitAsync(EventType.queryDocumentDiagnostics)
+                    .getOrNull<DocumentDiagnosticReport>("diagnostics") ?: return@launch
+
+            if (diagnostics.isRelatedUnchangedDocumentDiagnosticReport) {
+                return@launch
+            }
+
+            if (changeSequence.get() != seq) {
+                return@launch
+            }
+
+            if (diagnostics.isRelatedFullDocumentDiagnosticReport) {
+                val diagnosticsContainer = editor.project.diagnosticsContainer
+                val fileUri = editor.uri
+                diagnosticsContainer.setDiagnostics(fileUri, diagnostics.left.items)
+                editor.onDiagnosticsUpdate()
+            }
+        }
+
+        editor.coroutineScope.launch(Dispatchers.IO) {
+            didChangeJob.join()
+            if (changeSequence.get() != seq) {
+                return@launch
+            }
 
             if (editor.hitReTrigger(event.changedText)) {
                 editor.showSignatureHelp(null)
             } else {
                 editor.eventManager.emitAsync(EventType.signatureHelp, event.changeStart)
+            }
+
+            // Debounce heavier visual queries so fast typing doesn't spam content-modified errors.
+            delay(120L)
+            if (changeSequence.get() != seq) {
+                return@launch
             }
 
             editor.eventManager.emitAsync(EventType.hover, event.changeStart)
@@ -74,31 +135,7 @@ class LspEditorContentChangeEvent(private val editor: LspEditor) :
             // request inlay hint
             editor.requestInlayHint(event.changeStart)
             editor.requestDocumentColor()
-
-            val diagnostics =
-                editor.eventManager.emitAsync(EventType.queryDocumentDiagnostics)
-                    .getOrNull<DocumentDiagnosticReport>("diagnostics") ?: return@launch
-
-            if (diagnostics.isRelatedUnchangedDocumentDiagnosticReport) {
-                // no-op
-                return@launch
-            }
-
-            if (diagnostics.isRelatedFullDocumentDiagnosticReport) {
-                val diagnosticsContainer = editor.project.diagnosticsContainer
-                val fileUri = editor.uri
-
-                diagnosticsContainer.clearDiagnostics(fileUri)
-                diagnosticsContainer.addDiagnostics(
-                    fileUri,
-                    diagnostics.left.items
-                )
-
-                editor.onDiagnosticsUpdate()
-            }
         }
-
-
     }
 }
 

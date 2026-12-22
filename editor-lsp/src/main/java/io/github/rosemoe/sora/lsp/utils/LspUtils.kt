@@ -54,6 +54,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 private val versionMap = ConcurrentHashMap<FileUri, AtomicInteger>()
+private val lastDiagnosticVersionMap = ConcurrentHashMap<FileUri, Int>()
 
 fun FileUri.createDidCloseTextDocumentParams(): DidCloseTextDocumentParams {
     val params = DidCloseTextDocumentParams()
@@ -121,6 +122,7 @@ val Range.textRange: TextRange
 fun Range.asTextRange(): TextRange = textRange
 
 fun LspEditor.createDidOpenTextDocumentParams(): DidOpenTextDocumentParams {
+    lastDiagnosticVersionMap.remove(this.uri)
     val params = DidOpenTextDocumentParams()
     params.textDocument = TextDocumentItem(
         this.uri.toFileUri(), this.languageId ?: this.fileExt, getVersion(this.uri), editorContent
@@ -139,7 +141,13 @@ fun FileUri.createCompletionParams(
     params.textDocument = this.createTextDocumentIdentifier()
     params.position = position
     params.context = context
-    context.triggerKind = CompletionTriggerKind.TriggerCharacter
+    if (context.triggerKind == null) {
+        context.triggerKind = if (context.triggerCharacter != null) {
+            CompletionTriggerKind.TriggerCharacter
+        } else {
+            CompletionTriggerKind.Invoked
+        }
+    }
     return params
 }
 
@@ -152,15 +160,14 @@ fun LspEditor.createDidSaveTextDocumentParams(): DidSaveTextDocumentParams {
 }
 
 fun Position.getIndex(editor: CodeEditor): Int {
-    val line = line.coerceAtMost(editor.lineCount - 1)
-    return editor.text.getCharIndex(
-        line,
-        editor.text.getColumnCount(line).coerceAtMost(this.character)
-    )
+    val maxLine = (editor.lineCount - 1).coerceAtLeast(0)
+    val safeLine = line.coerceIn(0, maxLine)
+    val maxCol = editor.text.getColumnCount(safeLine).coerceAtLeast(0)
+    return editor.text.getCharIndex(safeLine, character.coerceIn(0, maxCol))
 }
 
 internal fun List<Diagnostic>.transformToEditorDiagnostics(editor: CodeEditor): List<DiagnosticRegion> {
-    val result = ArrayList<DiagnosticRegion>()
+    val result = ArrayList<DiagnosticRegion>(size)
     var id = 0L
     for (diagnosticSource in this) {
         val message = if (diagnosticSource.message.isLeft) {
@@ -169,9 +176,11 @@ internal fun List<Diagnostic>.transformToEditorDiagnostics(editor: CodeEditor): 
             // TODO Support markdown in editor core
             diagnosticSource.message.right.value
         }
+        val startIdx = diagnosticSource.range.start.getIndex(editor)
+        val endIdx = diagnosticSource.range.end.getIndex(editor).coerceAtLeast(startIdx)
         val diagnostic = DiagnosticRegion(
-            diagnosticSource.range.start.getIndex(editor),
-            diagnosticSource.range.end.getIndex(editor),
+            startIdx,
+            endIdx,
             diagnosticSource.severity.toEditorLevel(),
             id++,
             DiagnosticDetail(
@@ -195,8 +204,17 @@ private fun getVersion(fileUri: FileUri): Int {
     return versionMap.computeIfAbsent(fileUri) { AtomicInteger(0) }.incrementAndGet()
 }
 
+internal fun getLastDiagnosticVersion(fileUri: FileUri): Int {
+    return lastDiagnosticVersionMap[fileUri] ?: 0
+}
+
+internal fun recordDiagnosticVersion(fileUri: FileUri, version: Int) {
+    lastDiagnosticVersionMap.merge(fileUri, version) { prev, next -> maxOf(prev, next) }
+}
+
 fun clearVersions(func: (FileUri) -> Boolean) {
     versionMap.keys.removeIf(func)
+    lastDiagnosticVersionMap.keys.removeIf(func)
 }
 
 fun blendARGB(

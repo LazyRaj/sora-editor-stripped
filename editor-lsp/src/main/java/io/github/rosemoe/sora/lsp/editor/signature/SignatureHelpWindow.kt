@@ -79,8 +79,9 @@ open class SignatureHelpWindow(
     FEATURE_HIDE_WHEN_FAST_SCROLL or FEATURE_SCROLL_AS_CONTENT
 ) {
     private lateinit var rootView: View
-    private val maxWidth = (editor.width * 0.727).toInt()
     private val maxHeight = (editor.dpUnit * 355).toInt()
+    private val effectiveMaxWidth: Int
+        get() = if (editor.width > 0) (editor.width * 0.8).toInt() else (editor.dpUnit * 300).toInt()
     private val buffer = FloatArray(2)
     protected val eventManager = editor.createSubEventManager()
     private var signatureHelp: SignatureHelp? = null
@@ -184,15 +185,18 @@ open class SignatureHelpWindow(
     }
 
     private fun updateWindowSizeAndLocation(): Boolean {
-        rootView.measure(
-            MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.AT_MOST),
-            MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST)
-        )
+        val targetMaxWidth = effectiveMaxWidth
+        val (width, height) = try {
+            rootView.measure(
+                MeasureSpec.makeMeasureSpec(targetMaxWidth, MeasureSpec.AT_MOST),
+                MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST)
+            )
+            rootView.measuredWidth to rootView.measuredHeight
+        } catch (_: IllegalStateException) {
+            targetMaxWidth to maxHeight
+        }
 
-        val width = rootView.measuredWidth
-        val height = rootView.measuredHeight
-
-        setSize(width, height)
+        setSize(width.coerceAtLeast(1), height.coerceAtLeast(1))
         return updateWindowPosition()
     }
 

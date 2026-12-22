@@ -187,9 +187,8 @@ class CompletionPublisher(
             return
         }
         handler.post {
-            // Lock the candidate list accordingly
+            // Drop stale updates from cancelled publishers instead of triggering empty UI refreshes.
             if (invalid) {
-                callback.run()
                 return@post
             }
             val locked: Boolean = if (forced) {
@@ -205,36 +204,11 @@ class CompletionPublisher(
                         callback.run()
                         return@post
                     }
+                    itemsList.addAll(candidates)
+                    candidates.clear()
                     val comparator = this.comparator
                     if (comparator != null) {
-                        while (candidates.isNotEmpty()) {
-                            val candidate = candidates.removeAt(0)
-                            // Insert the value by binary search
-                            var left = 0
-                            val size = itemsList.size
-                            var right = size
-                            while (left <= right) {
-                                val mid = (left + right) / 2
-                                if (mid < 0 || mid >= size) {
-                                    left = mid
-                                    break
-                                }
-                                val cmp = comparator.compare(itemsList[mid], candidate)
-                                if (cmp < 0) {
-                                    left = mid + 1
-                                } else if (cmp > 0) {
-                                    right = mid - 1
-                                } else {
-                                    left = mid
-                                    break
-                                }
-                            }
-                            left = 0.coerceAtLeast(size.coerceAtMost(left))
-                            itemsList.add(left, candidate)
-                        }
-                    } else {
-                        itemsList.addAll(candidates)
-                        candidates.clear()
+                        itemsList.sortWith(comparator)
                     }
                     callback.run()
                 } finally {

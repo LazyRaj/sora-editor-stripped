@@ -61,8 +61,9 @@ class CodeActionWindow(
 
     private lateinit var rootView: View
     private val buffer = FloatArray(2)
-    private val maxWidth = (editor.width * 0.72f).toInt()
     private val maxHeight = (editor.dpUnit * 260).toInt()
+    private val effectiveMaxWidth: Int
+        get() = if (editor.width > 0) (editor.width * 0.75f).toInt() else (editor.dpUnit * 280).toInt()
     private val eventManager = editor.createSubEventManager()
 
     private var layoutImpl: CodeActionLayout = DefaultCodeActionLayout()
@@ -205,16 +206,19 @@ class CodeActionWindow(
         val availableHeight = maxOf(spaceBelow, spaceAbove).coerceAtLeast(editor.dpUnit * 100)
         val constrainedMaxHeight = availableHeight.coerceAtMost(maxHeight.toFloat()).toInt()
 
-        // Measure to get actual content height
-        rootView.measure(
-            MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.AT_MOST),
-            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-        )
+        val targetMaxWidth = effectiveMaxWidth
+        val (measuredW, measuredH) = try {
+            rootView.measure(
+                MeasureSpec.makeMeasureSpec(targetMaxWidth, MeasureSpec.AT_MOST),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            )
+            rootView.measuredWidth to rootView.measuredHeight
+        } catch (_: IllegalStateException) {
+            targetMaxWidth to constrainedMaxHeight
+        }
 
-        val width = rootView.measuredWidth.coerceAtLeast((editor.dpUnit * 160).toInt())
-        // Like EditorAutoCompletion: use actual height but limit to maxHeight
-        val actualHeight = rootView.measuredHeight
-        val height = actualHeight.coerceAtMost(constrainedMaxHeight)
+        val width = measuredW.coerceAtLeast((editor.dpUnit * 160).toInt())
+        val height = measuredH.coerceAtMost(constrainedMaxHeight)
 
         setSize(width, height)
         updateWindowPosition()

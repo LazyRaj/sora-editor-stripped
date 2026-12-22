@@ -58,6 +58,7 @@ import io.github.rosemoe.sora.text.TextReference
 import io.github.rosemoe.sora.util.KeyboardUtils
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.base.EditorPopupWindow
+import io.github.rosemoe.sora.widget.compose.ComposeCompletionLayout
 import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.max
@@ -169,7 +170,11 @@ open class EditorAutoCompletion(
             return super.isShowing || requestShow > requestHide || (thread != null && thread.isAlive)
         }
 
+    var dismissGate: ((isExplicit: Boolean) -> Long)? = null
+
     private var previousSelection: CharPosition? = null
+    private var showHideSequence: Long = 0L
+    private var deferredHideSequence: Long = 0L
     private var requestShow: Long = 0L
     private var requestHide: Long = -1L
     private var _enabled: Boolean = true
@@ -496,19 +501,41 @@ open class EditorAutoCompletion(
         if (cancelShowUp || !isEnabled()) {
             return
         }
-        requestShow = System.currentTimeMillis()
+        val currentShowSeq = ++showHideSequence
+        requestShow = currentShowSeq
         val requireRequest = requestTime
         editor.postDelayedInLifecycle({
-            if (requestHide < requestShow && requestTime == requireRequest) {
+            if (requestHide < currentShowSeq && requestTime == requireRequest) {
                 super.show()
             }
         }, 70)
     }
 
     open fun hide() {
+        hide(explicit = true)
+    }
+
+    open fun hide(explicit: Boolean) {
+        if (!explicit) {
+            val keepAliveMs = dismissGate?.invoke(false) ?: 0L
+            if (keepAliveMs > 0L) {
+                val scheduledHideSeq = ++deferredHideSequence
+                val showSeqAtSchedule = requestShow
+                editor.postDelayedInLifecycle({
+                    if (deferredHideSequence == scheduledHideSeq &&
+                        requestShow == showSeqAtSchedule &&
+                        (dismissGate?.invoke(false) ?: 0L) == 0L
+                    ) {
+                        hide(explicit = true)
+                    }
+                }, keepAliveMs)
+                return
+            }
+        }
+        deferredHideSequence++
         super.dismiss()
         cancelCompletion()
-        requestHide = System.currentTimeMillis()
+        requestHide = ++showHideSequence
     }
 
     open fun applyColorScheme() {
@@ -613,19 +640,47 @@ open class EditorAutoCompletion(
             hide()
             return
         }
-        if (System.nanoTime() - requestTime < editor.props.cancelCompletionNs) {
+        val now = System.nanoTime()
+        val elapsed = now - requestTime
+        val minIntervalNs = editor.props.cancelCompletionNs
+        if (minIntervalNs > 0L && elapsed < minIntervalNs) {
+            // Debounce rapid keystrokes instead of hiding the active popup and dropping the request.
+            cancelCompletion()
+            val scheduledAt = now
+            requestTime = scheduledAt
+            val delayMs = ((minIntervalNs - elapsed) / 1_000_000L).coerceAtLeast(1L)
+            editor.postDelayedInLifecycle({
+                if (requestTime == scheduledAt && !cancelShowUp && isEnabled()) {
+                    requireCompletionNow()
+                }
+            }, delayMs)
+            return
+        }
+        requireCompletionNow()
+    }
+
+    private fun requireCompletionNow() {
+        if (cancelShowUp || !isEnabled()) {
+            return
+        }
+        val text = editor.text
+        if (text.cursor.isSelected || checkNoCompletion()) {
             hide()
-            requestTime = System.nanoTime()
             return
         }
         cancelCompletion()
         requestTime = System.nanoTime()
         currentSelection = -1
         val handler = editor.handler ?: android.os.Handler(android.os.Looper.getMainLooper())
-        publisher = CompletionPublisher(handler, {
-            val pub = publisher ?: return@CompletionPublisher
-            val rawItems = pub.items
-            if (highlightMatchedLabel) {
+        lateinit var localPublisher: CompletionPublisher
+        localPublisher = CompletionPublisher(handler, {
+            if (publisher !== localPublisher) return@CompletionPublisher
+            val rawItems = localPublisher.items
+            if (rawItems.isEmpty()) {
+                hide(explicit = false)
+                return@CompletionPublisher
+            }
+            if (highlightMatchedLabel && (!::_layout.isInitialized || _layout !is ComposeCompletionLayout)) {
                 rawItems.highlightMatchLabel(editor.colorScheme)
             }
             val extraHeight = if (::_layout.isInitialized) layout.getExtraHeight() else 0
@@ -652,7 +707,8 @@ open class EditorAutoCompletion(
             }
             val newHeight = getItemHeight() * adapter.count + extraHeight
             if (newHeight == 0) {
-                hide()
+                hide(explicit = false)
+                return@CompletionPublisher
             }
             setSize(width, min(newHeight, maxHeight))
             resetScrollPosition()
@@ -660,7 +716,8 @@ open class EditorAutoCompletion(
                 show()
             }
         }, editor.editorLanguage.interruptionLevel)
-        val thread = CompletionThread(requestTime, publisher!!)
+        publisher = localPublisher
+        val thread = CompletionThread(requestTime, localPublisher)
         completionThread = thread
         setLoading(true)
         thread.start()
@@ -698,6 +755,7 @@ open class EditorAutoCompletion(
             it.setValidator(this)
         }
         var requestTimestamp: Long = requestTime
+        @Volatile
         private var aborted: Boolean = false
 
         open val isCancelled: Boolean
@@ -726,14 +784,24 @@ open class EditorAutoCompletion(
                     localPublisher,
                     extraData
                 )
-                if (localPublisher.hasData()) {
-                    if (this@EditorAutoCompletion.completionThread === currentThread()) {
-                        localPublisher.updateList(true)
-                    }
-                } else {
-                    editor.postInLifecycle { hide() }
+                val self = this
+                if (this@EditorAutoCompletion.completionThread !== self || aborted) {
+                    return
                 }
-                editor.postInLifecycle { setLoading(false) }
+                if (localPublisher.hasData()) {
+                    localPublisher.updateList(true)
+                } else {
+                    editor.postInLifecycle {
+                        if (this@EditorAutoCompletion.completionThread === self && !aborted) {
+                            hide(explicit = false)
+                        }
+                    }
+                }
+                editor.postInLifecycle {
+                    if (this@EditorAutoCompletion.completionThread === self && !aborted) {
+                        setLoading(false)
+                    }
+                }
             } catch (e: Exception) {
                 if (e is CompletionCancelledException) {
                     Log.v("CompletionThread", "Completion is cancelled")

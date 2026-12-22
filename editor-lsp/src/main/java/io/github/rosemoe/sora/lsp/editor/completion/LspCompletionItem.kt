@@ -42,6 +42,8 @@ import io.github.rosemoe.sora.text.CharPosition
 import io.github.rosemoe.sora.text.Content
 import io.github.rosemoe.sora.util.Logger
 import io.github.rosemoe.sora.widget.CodeEditor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.eclipse.lsp4j.CompletionItem
 import org.eclipse.lsp4j.CompletionItemTag
 import org.eclipse.lsp4j.InsertTextFormat
@@ -55,6 +57,34 @@ class LspCompletionItem(
     completionItem.label,
     completionItem.detail
 ) {
+    /** Raw LSP [CompletionItem] backing this editor completion entry. */
+    val lspCompletionItem: CompletionItem
+        get() = completionItem
+
+    /** Optional human-readable documentation string/markdown provided by the server. */
+    val documentationText: String?
+        get() = completionItem.documentation?.let { doc ->
+            if (doc.isLeft) doc.left else doc.right?.value
+        }?.takeIf { it.isNotBlank() }
+
+    /** Signature/type detail string from the LSP item, if provided. */
+    val signatureDetail: String?
+        get() = completionItem.detail?.takeIf { it.isNotBlank() }
+            ?: completionItem.labelDetails?.detail?.takeIf { it.isNotBlank() }
+
+    /**
+     * Resolves full completion metadata (detail, documentation, labelDetails) via
+     * `completionItem/resolve` when the server supports lazy resolution (e.g. clangd,
+     * rust-analyzer). Safe to call repeatedly; falls back to the initial item on error.
+     */
+    suspend fun resolveItem(): CompletionItem = withContext(Dispatchers.IO) {
+        if (documentationText != null && !completionItem.detail.isNullOrBlank()) {
+            return@withContext completionItem
+        }
+        val future = eventManager.lspEditor.requestManager.resolveCompletionItem(completionItem)
+            ?: return@withContext completionItem
+        runCatching { future.get() ?: completionItem }.getOrDefault(completionItem)
+    }
     init {
         this.prefixLength = prefixLength
         kind =

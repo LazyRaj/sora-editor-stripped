@@ -39,6 +39,7 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.future.await
 import org.eclipse.lsp4j.CompletionContext
 import org.eclipse.lsp4j.CompletionItem
+import org.eclipse.lsp4j.CompletionTriggerKind
 import java.util.concurrent.CompletableFuture
 
 class CompletionEvent : AsyncEventListener() {
@@ -52,13 +53,22 @@ class CompletionEvent : AsyncEventListener() {
 
         val requestManager = editor.requestManager
 
+        val triggerChar = findTriggerCharacter(editor, position)
+        val completionContext = CompletionContext().apply {
+            if (triggerChar != null) {
+                triggerKind = CompletionTriggerKind.TriggerCharacter
+                triggerCharacter = triggerChar
+            } else {
+                triggerKind = CompletionTriggerKind.Invoked
+                triggerCharacter = null
+            }
+        }
+
         val future = requestManager
             .completion(
                 editor.uri.createCompletionParams(
                     position.asLspPosition(),
-                    CompletionContext().apply {
-                        triggerCharacter = null
-                    }
+                    completionContext
                 )
             )?.thenApply {
                 if (it == null) {
@@ -92,6 +102,19 @@ class CompletionEvent : AsyncEventListener() {
     override fun dispose() {
         future?.cancel(true)
         future = null
+    }
+
+    private fun findTriggerCharacter(editor: LspEditor, position: CharPosition): String? {
+        val triggers = editor.completionTriggers
+        if (triggers.isEmpty()) return null
+        val content = editor.editor?.text ?: return null
+        if (position.line !in 0 until content.lineCount) return null
+        val col = position.column
+        if (col <= 0) return null
+        val line = content.getLine(position.line)
+        if (col > line.length) return null
+        val ch = line[col - 1].toString()
+        return if (triggers.contains(ch)) ch else null
     }
 }
 

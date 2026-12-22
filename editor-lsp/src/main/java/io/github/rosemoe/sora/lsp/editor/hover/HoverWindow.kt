@@ -56,8 +56,9 @@ open class HoverWindow(
     FEATURE_HIDE_WHEN_FAST_SCROLL or FEATURE_SCROLL_AS_CONTENT
 ) {
     private lateinit var rootView: View
-    private val maxWidth = (editor.width * 0.8).toInt()
     private val maxHeight = (editor.dpUnit * 280).toInt()
+    private val effectiveMaxWidth: Int
+        get() = if (editor.width > 0) (editor.width * 0.85).toInt() else (editor.dpUnit * 320).toInt()
     private val buffer = FloatArray(2)
     protected val eventManager = editor.createSubEventManager()
     private var hover: Hover? = null
@@ -158,20 +159,23 @@ open class HoverWindow(
         return buffer[0] >= editor.offsetY && buffer[0] - editor.rowHeight <= editor.offsetY + editor.height && buffer[1] >= editor.offsetX && buffer[1] - 100f <= editor.offsetX + editor.width
     }
 
-    private fun updateWindowSizeAndLocation() {
-        rootView.measure(
-            MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.AT_MOST),
-            MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST)
-        )
+    private fun updateWindowSizeAndLocation(): Boolean {
+        val targetMaxWidth = effectiveMaxWidth
+        val (width, height) = try {
+            rootView.measure(
+                MeasureSpec.makeMeasureSpec(targetMaxWidth, MeasureSpec.AT_MOST),
+                MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST)
+            )
+            rootView.measuredWidth to rootView.measuredHeight
+        } catch (_: IllegalStateException) {
+            targetMaxWidth to maxHeight
+        }
 
-        val width = rootView.measuredWidth
-        val height = rootView.measuredHeight
-
-        setSize(width, height)
-        updateWindowPosition()
+        setSize(width.coerceAtLeast(1), height.coerceAtLeast(1))
+        return updateWindowPosition()
     }
 
-    protected open fun updateWindowPosition() {
+    protected open fun updateWindowPosition(): Boolean {
         val selection = editor.cursor.left()
         val charX = editor.getCharOffsetX(selection.line, selection.column)
         val margin = editor.dpUnit * 10
@@ -180,13 +184,29 @@ open class HoverWindow(
         val maxY = (editor.height - height).coerceAtLeast(0)
         val aboveTop = anchor - height
         val belowTop = (anchor + editor.rowHeight * 1.5f).coerceAtLeast(0f)
-        val windowY = if (aboveTop >= 0) {
+
+        val completion = editor.getComponent<EditorAutoCompletion>()
+        val windowY = if (completion.isShowing) {
+            if (completion.isPositionedAbove || aboveTop < 0f) {
+                // Cursor is near the bottom edge or there isn't room above:
+                // prioritize autocompletion over the hover popup.
+                dismiss()
+                return false
+            }
+            // Place hover cleanly above the cursor while autocompletion sits below.
             aboveTop.coerceAtMost(maxY.toFloat())
         } else {
-            belowTop.coerceAtMost(maxY.toFloat())
+            if (aboveTop >= 0f) {
+                aboveTop.coerceAtMost(maxY.toFloat())
+            } else {
+                belowTop.coerceAtMost(maxY.toFloat())
+            }
         }
-        val windowX = (charX - width / 2).coerceAtLeast(0f)
+
+        val maxX = (editor.width - width).coerceAtLeast(0)
+        val windowX = (charX - width / 2f).coerceIn(0f, maxX.toFloat())
         setLocationAbsolutely(windowX.toInt(), windowY.toInt())
+        return true
     }
 
     private fun renderHover() {
@@ -210,17 +230,23 @@ open class HoverWindow(
     }
 
     private fun performShow(hover: Hover) {
-        val isInCompletion = editor.getComponent<EditorAutoCompletion>().isShowing
         val isInDiagnostic = editor.getComponent<EditorDiagnosticTooltipWindow>().isShowing
+        val completion = editor.getComponent<EditorAutoCompletion>()
 
-        if (!hover.hasContent() || !isEnabled() || isInCompletion || isInDiagnostic) {
+        // If cursor is near bottom edge (autocompletion pushed above), prioritize completion.
+        if (!hover.hasContent() || !isEnabled() || isInDiagnostic ||
+            (completion.isShowing && completion.isPositionedAbove)
+        ) {
             dismiss()
             return
         }
 
         this.hover = hover
         renderHover()
-        updateWindowSizeAndLocation()
+        if (!updateWindowSizeAndLocation()) {
+            dismiss()
+            return
+        }
         super.show()
     }
 

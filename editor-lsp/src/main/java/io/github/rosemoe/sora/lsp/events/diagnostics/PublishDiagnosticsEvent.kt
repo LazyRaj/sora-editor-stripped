@@ -31,6 +31,7 @@ import io.github.rosemoe.sora.lsp.editor.LspEditor
 import io.github.rosemoe.sora.lsp.events.EventContext
 import io.github.rosemoe.sora.lsp.events.EventListener
 import io.github.rosemoe.sora.lsp.events.EventType
+import io.github.rosemoe.sora.lsp.utils.getLastDiagnosticVersion
 import io.github.rosemoe.sora.lsp.utils.transformToEditorDiagnostics
 import io.github.rosemoe.sora.widget.component.EditorDiagnosticTooltipWindow
 import io.github.rosemoe.sora.widget.getComponent
@@ -44,18 +45,21 @@ class PublishDiagnosticsEvent : EventListener {
         val lspEditor = context.get<LspEditor>("lsp-editor")
         val originEditor = lspEditor.editor ?: return
         val data = context.getOrNull<List<Diagnostic>>("data") ?: return
+        val version = context.getOrNull<Int>("version")
 
-        // transform lsp diagnostics to editor diagnostics
-        val diagnostics = data.transformToEditorDiagnostics(originEditor)
-
-        // run on ui thread
+        // Transform and apply on UI thread so text indices always match the rendered buffer.
         originEditor.post {
+            val lastVer = getLastDiagnosticVersion(lspEditor.uri)
+            if (version != null && version < lastVer) {
+                return@post
+            }
             if (data.isEmpty()) {
                 lspEditor.uiDelegate.setDiagnostics(null)
                 originEditor.getComponent<EditorDiagnosticTooltipWindow>().dismiss()
                 return@post
             }
-            lspEditor.uiDelegate.setDiagnostics(diagnostics)
+            val transformed = data.transformToEditorDiagnostics(originEditor)
+            lspEditor.uiDelegate.setDiagnostics(transformed)
         }
     }
 }

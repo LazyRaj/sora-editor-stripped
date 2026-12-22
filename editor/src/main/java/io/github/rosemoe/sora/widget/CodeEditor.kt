@@ -4497,7 +4497,7 @@ open class CodeEditor(
 
     fun invalidateDiagnostics() {
         synchronized(diagnosticProviders) {
-            val merged = DiagnosticsContainer(false)
+            val merged = DiagnosticsContainer(true)
             for (provider in diagnosticProviders) {
                 provider.provideDiagnostics(merged)
             }

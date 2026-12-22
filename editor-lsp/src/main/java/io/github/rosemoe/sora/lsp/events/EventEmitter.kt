@@ -32,6 +32,8 @@ import io.github.rosemoe.sora.lsp.editor.LspEditor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import org.eclipse.lsp4j.jsonrpc.ResponseErrorException
+import org.eclipse.lsp4j.jsonrpc.messages.ResponseErrorCode
 
 class EventEmitter {
 
@@ -185,12 +187,34 @@ abstract class AsyncEventListener : EventListener {
     }
 
     protected open fun onException(context: EventContext, exception: Exception) {
+        // ContentModified / RequestCancelled / ServerCancelled are routine LSP responses
+        // during rapid typing and indexing — skip noisy stack traces and error reports.
+        if (isBenignCancellation(exception)) {
+            return
+        }
         exception.printStackTrace()
         Log.e("LSP client", "Event $eventName failed", exception)
         val editor = context.getOrNull<LspEditor>("lsp-editor") ?: return
         editor.requestManager.getSessions().forEach {
             it.reportEventException(this, exception)
         }
+    }
+
+    private fun isBenignCancellation(error: Throwable): Boolean {
+        var current: Throwable? = error
+        while (current != null) {
+            if (current is ResponseErrorException) {
+                val code = current.responseError?.code
+                if (code == ResponseErrorCode.RequestCancelled.value ||
+                    code == ResponseErrorCode.ContentModified.value ||
+                    code == ResponseErrorCode.ServerCancelled.value
+                ) {
+                    return true
+                }
+            }
+            current = current.cause
+        }
+        return false
     }
 }
 

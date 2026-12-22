@@ -26,6 +26,7 @@
 
 package io.github.rosemoe.sora.lsp.editor
 
+import android.os.Looper
 import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.event.Event
 import io.github.rosemoe.sora.event.HoverEvent
@@ -43,6 +44,9 @@ import io.github.rosemoe.sora.lang.styling.color.EditorColor
 import io.github.rosemoe.sora.lang.styling.inlayHint.InlayHintProvider
 import io.github.rosemoe.sora.lang.styling.inlayHint.InlayHintsContainer
 import io.github.rosemoe.sora.lsp.editor.codeaction.CodeActionWindow
+import io.github.rosemoe.sora.lsp.editor.compose.ComposeCodeActionLayout
+import io.github.rosemoe.sora.lsp.editor.compose.ComposeHoverLayout
+import io.github.rosemoe.sora.lsp.editor.compose.ComposeSignatureHelpLayout
 import io.github.rosemoe.sora.lsp.editor.diagnostics.LspDiagnosticTooltipLayout
 import io.github.rosemoe.sora.lsp.editor.event.LspEditorContentChangeEvent
 import io.github.rosemoe.sora.lsp.editor.event.LspEditorHoverEvent
@@ -81,6 +85,7 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
 
     private var cachedInlayHints: List<InlayHint>? = null
     private var cachedHighlights: List<HighlightTextContainer.HighlightText>? = null
+    @Volatile
     private var cachedDiagnostics: List<DiagnosticRegion>? = null
     internal var cachedDocumentColors: List<ColorInformation>? = null
         private set
@@ -97,7 +102,7 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
                     hoverWindowRef = WeakReference(HoverWindow(it, editor.coroutineScope))
                 }
             } else {
-                hoverWindow?.setEnabled(false)
+                hoverWindow?.let(::releaseHoverWindow)
                 hoverWindowRef.clear()
             }
         }
@@ -114,7 +119,7 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
                     signatureHelpWindowRef = WeakReference(SignatureHelpWindow(it, editor.coroutineScope))
                 }
             } else {
-                signatureHelpWindow?.setEnabled(false)
+                signatureHelpWindow?.let(::releaseSignatureHelpWindow)
                 signatureHelpWindowRef.clear()
             }
         }
@@ -132,17 +137,14 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
                         ColorInlayHintRenderer.DefaultInstance
                     )
                     it.registerInlayHintProvider(this@LspEditorUIDelegate)
-                    it.registerDiagnosticProvider(this@LspEditorUIDelegate)
-                    it.registerHighlightTextProvider(this@LspEditorUIDelegate)
                     editor.coroutineScope.launch {
                         editor.requestInlayHint(CharPosition(0, 0))
                         editor.requestDocumentColor()
                     }
                 } else {
                     it.unregisterInlayHintProvider(this@LspEditorUIDelegate)
-                    it.unregisterDiagnosticProvider(this@LspEditorUIDelegate)
-                    it.unregisterHighlightTextProvider(this@LspEditorUIDelegate)
-                    resetInlinePresentations()
+                    cachedInlayHints = null
+                    cachedDocumentColors = null
                 }
             }
         }
@@ -168,10 +170,8 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
     fun attachEditor(codeEditor: CodeEditor) {
         clearSubscriptions()
 
+        releasePopupWindows()
         currentEditorRef.clear()
-        hoverWindowRef.clear()
-        signatureHelpWindowRef.clear()
-        codeActionWindowRef.clear()
 
         currentEditorRef = WeakReference(codeEditor)
 
@@ -183,14 +183,15 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
             hoverWindowRef = WeakReference(HoverWindow(codeEditor, editor.coroutineScope))
         }
 
+        codeEditor.registerDiagnosticProvider(this)
+        codeEditor.registerHighlightTextProvider(this)
+
         if (isEnableInlayHint) {
             codeEditor.registerInlayHintRenderers(
                 TextInlayHintRenderer.DefaultInstance,
                 ColorInlayHintRenderer.DefaultInstance
             )
             codeEditor.registerInlayHintProvider(this)
-            codeEditor.registerDiagnosticProvider(this)
-            codeEditor.registerHighlightTextProvider(this)
             editor.coroutineScope.launch {
                 editor.requestInlayHint(CharPosition(0, 0))
                 editor.requestDocumentColor()
@@ -236,15 +237,7 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
             it.unregisterHighlightTextProvider(this)
         }
 
-        hoverWindow?.setEnabled(false)
-        hoverWindowRef.clear()
-
-        signatureHelpWindow?.setEnabled(false)
-        signatureHelpWindowRef.clear()
-
-        codeActionWindow?.setEnabled(false)
-        codeActionWindow?.dismiss()
-        codeActionWindowRef.clear()
+        releasePopupWindows()
 
         resetInlinePresentations()
         currentEditorRef.clear()
@@ -369,8 +362,22 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
 
     fun setDiagnostics(diagnostics: List<DiagnosticRegion>?) {
         cachedDiagnostics = diagnostics
-        currentEditorRef.get()?.let {
-            it.post { it.invalidateDiagnostics() }
+        val editorInstance = currentEditorRef.get() ?: return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            editorInstance.invalidateDiagnostics()
+        } else {
+            editorInstance.post { editorInstance.invalidateDiagnostics() }
+        }
+    }
+
+    fun clearDiagnosticsInRange(startIndex: Int, endIndex: Int) {
+        val current = cachedDiagnostics ?: return
+        if (current.isEmpty()) return
+        val filtered = current.filterNot { region ->
+            region.startIndex <= endIndex && region.endIndex >= startIndex
+        }
+        if (filtered.size != current.size) {
+            setDiagnostics(filtered.ifEmpty { null })
         }
     }
 
@@ -394,5 +401,38 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
                 it.invalidateHighlightTexts()
             }
         }
+    }
+
+    private fun releasePopupWindows() {
+        hoverWindow?.let(::releaseHoverWindow)
+        hoverWindowRef.clear()
+        signatureHelpWindow?.let(::releaseSignatureHelpWindow)
+        signatureHelpWindowRef.clear()
+        codeActionWindow?.let(::releaseCodeActionWindow)
+        codeActionWindowRef.clear()
+    }
+
+    private fun releaseHoverWindow(window: HoverWindow) {
+        (window.layout as? ComposeHoverLayout)?.release()
+        window.setEnabled(false)
+        window.dismiss()
+        window.unregister()
+        window.clearViewTreeOwners()
+    }
+
+    private fun releaseSignatureHelpWindow(window: SignatureHelpWindow) {
+        (window.layout as? ComposeSignatureHelpLayout)?.release()
+        window.setEnabled(false)
+        window.dismiss()
+        window.unregister()
+        window.clearViewTreeOwners()
+    }
+
+    private fun releaseCodeActionWindow(window: CodeActionWindow) {
+        (window.layout as? ComposeCodeActionLayout)?.release()
+        window.setEnabled(false)
+        window.dismiss()
+        window.unregister()
+        window.clearViewTreeOwners()
     }
 }
