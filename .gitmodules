@@ -1,3 +1,36 @@
 [submodule "oniguruma-native/src/main/cpp/oniguruma"]
 	path = oniguruma-native/src/main/cpp/oniguruma
 	url = https://github.com/project-sora/oniguruma.git
+[submodule "language-treesitter/src/main/cpp/tree-sitter"]
+	path = language-treesitter/src/main/cpp/tree-sitter
+	url = https://github.com/tree-sitter/tree-sitter.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-python"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-python
+	url = https://github.com/tree-sitter/tree-sitter-python.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-rust"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-rust
+	url = https://github.com/tree-sitter/tree-sitter-rust.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-c"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-c
+	url = https://github.com/tree-sitter/tree-sitter-c.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-cpp"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-cpp
+	url = https://github.com/tree-sitter/tree-sitter-cpp.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-toml"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-toml
+	url = https://github.com/tree-sitter-grammars/tree-sitter-toml.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-markdown"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-markdown
+	url = https://github.com/tree-sitter-grammars/tree-sitter-markdown.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-cmake"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-cmake
+	url = https://github.com/uyha/tree-sitter-cmake.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-json"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-json
+	url = https://github.com/tree-sitter/tree-sitter-json.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-make"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-make
+	url = https://github.com/alemuller/tree-sitter-make.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-yaml"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-yaml
+	url = https://github.com/tree-sitter-grammars/tree-sitter-yaml.git

@@ -30,7 +30,6 @@ import io.github.rosemoe.sora.lsp.events.EventContext
 import io.github.rosemoe.sora.lsp.events.EventType
 import io.github.rosemoe.sora.lsp.events.workspace.workSpaceApplyEdit
 import io.github.rosemoe.sora.lsp.utils.FileUri
-import io.github.rosemoe.sora.lsp.utils.getCurrentVersion
 import io.github.rosemoe.sora.lsp.utils.getLastDiagnosticVersion
 import io.github.rosemoe.sora.lsp.utils.recordDiagnosticVersion
 import io.github.rosemoe.sora.lsp.utils.toFileUri
@@ -119,8 +118,7 @@ open class DefaultLanguageClient(protected val context: ClientContext) :
         val incomingDiagnostics = publishDiagnosticsParams.diagnostics ?: emptyList()
         if (incomingVersion != null) {
             val lastVer = getLastDiagnosticVersion(targetUri)
-            val currentVer = getCurrentVersion(targetUri)
-            if (incomingVersion < lastVer || incomingVersion < currentVer) {
+            if (incomingVersion < lastVer) {
                 return
             }
             recordDiagnosticVersion(targetUri, incomingVersion)

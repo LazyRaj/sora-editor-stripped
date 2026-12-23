@@ -250,6 +250,10 @@ class LspEditor(
             openDocument()
 
             editor?.let { uiDelegate.attachEditor(it) }
+            val existingDiagnostics = project.diagnosticsContainer.getDiagnostics(uri)
+            if (existingDiagnostics.isNotEmpty()) {
+                onDiagnosticsUpdate(existingDiagnostics)
+            }
 
             currentLanguage?.let { language ->
                 if (isCapabilityEnabled(capabilities.documentFormattingProvider)) {

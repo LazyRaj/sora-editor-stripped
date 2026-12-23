@@ -53,6 +53,7 @@ include(
     ":editor-bom",
     ":editor",
     ":language-textmate",
+    ":language-treesitter",
     ":editor-lsp",
     ":oniguruma-native"
 )

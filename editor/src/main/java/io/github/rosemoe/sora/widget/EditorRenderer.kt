@@ -2491,23 +2491,51 @@ open class EditorRenderer(protected val editor: CodeEditor) {
                         if (indentMode) paintGeneral.spaceWidth * block.startColumn else createTextRow(
                             block.startLine
                         ).getCursorOffsetForIndex(min(block.startColumn, lineContent.length))
+                    val blockCol = min(block.startColumn, block.endColumn)
                     val offset = min(offsetEnd, offsetStart)
                     val centerX = offset + offsetX
-                    tmpRect.top =
-                        max(0f, (editor.getRowBottom(block.startLine) - editor.offsetY).toFloat())
-                    tmpRect.bottom = min(
-                        editor.height.toFloat(),
-                        ((if (block.toBottomOfEndLine) editor.getRowBottom(block.endLine) else editor.getRowTop(
-                            block.endLine
-                        )) - editor.offsetY).toFloat()
+                    val halfWidth = editor.dpUnit * editor.blockLineWidth / 2f
+                    val blockColor = editor.colorScheme.getColor(
+                        if (curr == cursorIdx) EditorColorScheme.BLOCK_LINE_CURRENT else EditorColorScheme.BLOCK_LINE
                     )
-                    tmpRect.left = centerX - editor.dpUnit * editor.blockLineWidth / 2f
-                    tmpRect.right = centerX + editor.dpUnit * editor.blockLineWidth / 2f
-                    drawColor(
-                        canvas,
-                        editor.colorScheme.getColor(if (curr == cursorIdx) EditorColorScheme.BLOCK_LINE_CURRENT else EditorColorScheme.BLOCK_LINE),
-                        tmpRect
+                    tmpRect.left = centerX - halfWidth
+                    tmpRect.right = centerX + halfWidth
+
+                    val rangeStartLine = max(block.startLine + 1, first)
+                    val rangeEndLine = min(
+                        if (block.toBottomOfEndLine) block.endLine else block.endLine - 1,
+                        last
                     )
+                    var segmentTop = Float.NaN
+                    var segmentBottom = Float.NaN
+                    for (row in rangeStartLine..rangeEndLine) {
+                        val rowLine = getLine(row)
+                        if (lineHasTextAtOrBeforeColumn(rowLine, blockCol)) {
+                            if (!segmentTop.isNaN()) {
+                                tmpRect.top = max(0f, segmentTop)
+                                tmpRect.bottom = min(editor.height.toFloat(), segmentBottom)
+                                if (tmpRect.bottom > tmpRect.top) {
+                                    drawColor(canvas, blockColor, tmpRect)
+                                }
+                                segmentTop = Float.NaN
+                                segmentBottom = Float.NaN
+                            }
+                        } else {
+                            val rowTop = (editor.getRowTop(row) - editor.offsetY).toFloat()
+                            val rowBottom = (editor.getRowBottom(row) - editor.offsetY).toFloat()
+                            if (segmentTop.isNaN()) {
+                                segmentTop = rowTop
+                            }
+                            segmentBottom = rowBottom
+                        }
+                    }
+                    if (!segmentTop.isNaN()) {
+                        tmpRect.top = max(0f, segmentTop)
+                        tmpRect.bottom = min(editor.height.toFloat(), segmentBottom)
+                        if (tmpRect.bottom > tmpRect.top) {
+                            drawColor(canvas, blockColor, tmpRect)
+                        }
+                    }
                 } catch (e: IndexOutOfBoundsException) {
                     // Ignored
                 }
@@ -2517,6 +2545,17 @@ open class EditorRenderer(protected val editor: CodeEditor) {
                 invalidCount++
             }
         }
+    }
+
+    private fun lineHasTextAtOrBeforeColumn(line: ContentLine, blockCol: Int): Boolean {
+        val checkLimit = min(line.length, blockCol + 1)
+        for (i in 0 until checkLimit) {
+            val ch = line[i]
+            if (ch != ' ' && ch != '\t') {
+                return true
+            }
+        }
+        return false
     }
 
     protected open fun drawSideBlockLine(canvas: Canvas) {

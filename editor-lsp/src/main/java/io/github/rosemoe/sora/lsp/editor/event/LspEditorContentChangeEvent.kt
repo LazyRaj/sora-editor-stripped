@@ -54,6 +54,10 @@ class LspEditorContentChangeEvent(private val editor: LspEditor) :
 
     @Volatile
     private var pendingDidChangeJob: Job? = null
+    @Volatile
+    private var pendingDiagnosticsJob: Job? = null
+    @Volatile
+    private var pendingVisualJob: Job? = null
     private val changeSequence = AtomicLong(0L)
 
     override fun onReceive(event: ContentChangeEvent, unsubscribe: Unsubscribe) {
@@ -77,11 +81,11 @@ class LspEditorContentChangeEvent(private val editor: LspEditor) :
         pendingDidChangeJob = didChangeJob
         editor.pendingDidChangeJob = didChangeJob
 
-        // Pull diagnostics shortly after didChange so rapid typing coalesces cleanly
-        // without waiting on hover/hints/colors.
-        editor.coroutineScope.launch(Dispatchers.IO) {
+        // Cancel stale pending timers so rapid typing doesn't pile up suspended coroutines.
+        pendingDiagnosticsJob?.cancel()
+        pendingDiagnosticsJob = editor.coroutineScope.launch(Dispatchers.IO) {
             didChangeJob.join()
-            delay(80L)
+            delay(60L)
             if (changeSequence.get() != seq) {
                 return@launch
             }
@@ -106,7 +110,8 @@ class LspEditorContentChangeEvent(private val editor: LspEditor) :
             }
         }
 
-        editor.coroutineScope.launch(Dispatchers.IO) {
+        pendingVisualJob?.cancel()
+        pendingVisualJob = editor.coroutineScope.launch(Dispatchers.IO) {
             didChangeJob.join()
             if (changeSequence.get() != seq) {
                 return@launch
@@ -119,7 +124,7 @@ class LspEditorContentChangeEvent(private val editor: LspEditor) :
             }
 
             // Debounce heavier visual queries so fast typing doesn't spam content-modified errors.
-            delay(120L)
+            delay(100L)
             if (changeSequence.get() != seq) {
                 return@launch
             }

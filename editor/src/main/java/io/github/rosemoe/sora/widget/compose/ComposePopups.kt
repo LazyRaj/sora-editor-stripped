@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -512,8 +513,9 @@ class ComposeTextActionWindow(
             actionContentState = value
         }
 
-    private var lastMeasuredW: Int = (editor.dpUnit * 220).toInt().coerceAtLeast(100)
+    private var lastMeasuredW: Int = (editor.dpUnit * 160).toInt().coerceAtLeast(100)
     private var lastMeasuredH: Int = (editor.dpUnit * 48).toInt().coerceAtLeast(40)
+    private var pendingRemeasure: Boolean = false
 
     private val composeView: ComposeView = ComposeView(editor.context).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -530,20 +532,57 @@ class ComposeTextActionWindow(
         setContentView(composeView)
         setSize(lastMeasuredW, lastMeasuredH)
 
-        composeView.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
-            val w = right - left
-            val h = bottom - top
-            if (w > 0 && h > 0 && (w != lastMeasuredW || h != lastMeasuredH)) {
-                lastMeasuredW = w
-                lastMeasuredH = h
-                if (isShowing) {
-                    repositionWindow(w, h)
-                }
+        composeView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (isShowing) {
+                scheduleMeasureAndReposition()
             }
         }
 
         composeView.setContent {
             actionContentState(scopeState)
+            SideEffect {
+                if (isShowing) {
+                    scheduleMeasureAndReposition()
+                }
+            }
+        }
+    }
+
+    private fun measurePopupSize(): Boolean {
+        return try {
+            val edgeMargin = (editor.dpUnit * 8).toInt()
+            val maxW = (if (editor.width > 0) editor.width - edgeMargin * 2 else (editor.dpUnit * 320).toInt())
+                .coerceAtLeast(100)
+            val maxH = (if (editor.height > 0) editor.height - edgeMargin * 2 else (editor.dpUnit * 200).toInt())
+                .coerceAtLeast(40)
+            composeView.measure(
+                View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST)
+            )
+            val w = composeView.measuredWidth.coerceIn(0, maxW)
+            val h = composeView.measuredHeight.coerceIn(0, maxH)
+            if (w > 0 && h > 0 && (w != lastMeasuredW || h != lastMeasuredH)) {
+                lastMeasuredW = w
+                lastMeasuredH = h
+                true
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            // Headless unit test fallback
+            false
+        }
+    }
+
+    private fun scheduleMeasureAndReposition() {
+        if (pendingRemeasure) return
+        pendingRemeasure = true
+        composeView.post {
+            pendingRemeasure = false
+            if (!isShowing || editor.isReleased) return@post
+            if (measurePopupSize()) {
+                repositionWindow(lastMeasuredW, lastMeasuredH)
+            }
         }
     }
 
@@ -651,23 +690,10 @@ class ComposeTextActionWindow(
         }
 
         scopeState = createScope()
-        try {
-            val maxW = if (editor.width > 0) editor.width else (editor.dpUnit * 300).toInt()
-            val maxH = if (editor.height > 0) editor.height else (editor.dpUnit * 200).toInt()
-            composeView.measure(
-                View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST)
-            )
-            if (composeView.measuredWidth > 0 && composeView.measuredHeight > 0) {
-                lastMeasuredW = composeView.measuredWidth
-                lastMeasuredH = composeView.measuredHeight
-            }
-        } catch (_: Throwable) {
-            // Headless unit test fallback
-        }
-
+        measurePopupSize()
         repositionWindow(lastMeasuredW, lastMeasuredH)
         show()
+        scheduleMeasureAndReposition()
     }
 
     override fun show() {

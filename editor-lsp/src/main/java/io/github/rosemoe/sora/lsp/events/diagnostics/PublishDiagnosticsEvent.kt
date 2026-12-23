@@ -31,7 +31,6 @@ import io.github.rosemoe.sora.lsp.editor.LspEditor
 import io.github.rosemoe.sora.lsp.events.EventContext
 import io.github.rosemoe.sora.lsp.events.EventListener
 import io.github.rosemoe.sora.lsp.events.EventType
-import io.github.rosemoe.sora.lsp.utils.getCurrentVersion
 import io.github.rosemoe.sora.lsp.utils.getLastDiagnosticVersion
 import io.github.rosemoe.sora.lsp.utils.transformToEditorDiagnostics
 import io.github.rosemoe.sora.widget.component.EditorDiagnosticTooltipWindow
@@ -53,14 +52,9 @@ class PublishDiagnosticsEvent : EventListener {
             if (originEditor.isReleased) return@post
             if (version != null) {
                 val lastVer = getLastDiagnosticVersion(lspEditor.uri)
-                val currentVer = getCurrentVersion(lspEditor.uri)
-                if (version < lastVer || version < currentVer) {
+                if (version < lastVer) {
                     return@post
                 }
-            }
-            val syncedVersion = lspEditor.syncedContentVersion
-            if (syncedVersion >= 0L && syncedVersion != originEditor.text.documentVersion) {
-                return@post
             }
             if (data.isEmpty()) {
                 lspEditor.uiDelegate.setDiagnostics(null)

@@ -287,8 +287,10 @@ open class EditorTextActionWindow(
         val boundedTop = max(0, min(top, editor.height - height - 5))
         val handleLeftX = editor.getOffset(editor.cursor.leftLine, editor.cursor.leftColumn)
         val handleRightX = editor.getOffset(editor.cursor.rightLine, editor.cursor.rightColumn)
-        val panelX = ((handleLeftX + handleRightX) / 2f - rootView.measuredWidth / 2f).toInt()
-        setLocationAbsolutely(panelX, boundedTop)
+        val panelX = ((handleLeftX + handleRightX) / 2f - width / 2f).toInt()
+        val maxBoundedX = max(0, editor.width - width)
+        val boundedX = max(0, min(panelX, maxBoundedX))
+        setLocationAbsolutely(boundedX, boundedTop)
         show()
     }
 
@@ -300,11 +302,19 @@ open class EditorTextActionWindow(
             if (editor.cursor.isSelected && editor.isEditable) View.VISIBLE else View.GONE
         longSelectBtn.visibility =
             if (!editor.cursor.isSelected && editor.isEditable) View.VISIBLE else View.GONE
+        val maxW = if (editor.width > 0) {
+            min(editor.width, (editor.dpUnit * 280).toInt())
+        } else {
+            (editor.dpUnit * 230).toInt()
+        }
+        val maxH = (editor.dpUnit * 48).toInt().coerceAtLeast(1)
         rootView.measure(
-            View.MeasureSpec.makeMeasureSpec(1000000, View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(100000, View.MeasureSpec.AT_MOST)
+            View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST)
         )
-        setSize(min(rootView.measuredWidth, (editor.dpUnit * 230).toInt()), height)
+        val measuredW = rootView.measuredWidth.coerceIn(1, maxW)
+        val measuredH = rootView.measuredHeight.coerceIn(1, maxH)
+        setSize(measuredW, measuredH)
     }
 
     override fun show() {
