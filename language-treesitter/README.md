@@ -103,6 +103,19 @@ On the next build:
 | `json` | `tree-sitter-json` | `libts-json.so` | `json`, `jsonc` |
 | `make` | `tree-sitter-make` | `libts-make.so` | `mk`, `make`, `makefile`, `Makefile*`, `GNUmakefile` |
 | `yaml` | `tree-sitter-yaml` | `libts-yaml.so` | `yaml`, `yml` |
+| `kotlin` | `tree-sitter-kotlin` | `libts-kotlin.so` | `kt`, `kts`, `ktm`, `kotlin` |
+| `java` | `tree-sitter-java` | `libts-java.so` | `java`, `jav` |
+| `javascript` | `tree-sitter-javascript` | `libts-javascript.so` | `js`, `mjs`, `cjs`, `jsx`, `javascript` |
+| `typescript` | `tree-sitter-typescript` | `libts-typescript.so` | `ts`, `mts`, `cts`, `typescript` |
+| `tsx` | `tree-sitter-typescript` | `libts-tsx.so` | `tsx` |
+| `bash` | `tree-sitter-bash` | `libts-bash.so` | `sh`, `bash`, `zsh`, `ksh`, `shell`, `.bashrc`, `.bash_profile`, `.zshrc`, `.profile`, `.shrc` |
+| `html` | `tree-sitter-html` | `libts-html.so` | `html`, `htm`, `xhtml`, `shtml` |
+| `css` | `tree-sitter-css` | `libts-css.so` | `css`, `scss`, `less` |
+| `go` | `tree-sitter-go` | `libts-go.so` | `go`, `golang` |
+| `sql` | `tree-sitter-sql` (`gh-pages`) | `libts-sql.so` | `sql`, `ddl`, `dml`, `pgsql`, `mysql`, `sqlite` |
+| `xml` | `tree-sitter-xml` | `libts-xml.so` | `xml`, `xsd`, `xsl`, `xslt`, `svg`, `plist` |
+| `dtd` | `tree-sitter-xml` | `libts-dtd.so` | `dtd` |
+| `ini` | `tree-sitter-ini` | `libts-ini.so` | `ini`, `cfg`, `conf`, `config`, `properties`, `env`, `.gitconfig`, `.editorconfig`, `.npmrc`, `.pypirc`, `.env*` |
 
 ### Complete Checklist: What Code to Add/Change for a New Grammar
 

@@ -34,3 +34,36 @@
 [submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-yaml"]
 	path = language-treesitter/src/main/cpp/grammars/tree-sitter-yaml
 	url = https://github.com/tree-sitter-grammars/tree-sitter-yaml.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-kotlin"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-kotlin
+	url = https://github.com/fwcd/tree-sitter-kotlin.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-java"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-java
+	url = https://github.com/tree-sitter/tree-sitter-java.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-javascript"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-javascript
+	url = https://github.com/tree-sitter/tree-sitter-javascript.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-typescript"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-typescript
+	url = https://github.com/tree-sitter/tree-sitter-typescript.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-bash"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-bash
+	url = https://github.com/tree-sitter/tree-sitter-bash.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-html"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-html
+	url = https://github.com/tree-sitter/tree-sitter-html.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-css"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-css
+	url = https://github.com/tree-sitter/tree-sitter-css.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-go"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-go
+	url = https://github.com/tree-sitter/tree-sitter-go.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-xml"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-xml
+	url = https://github.com/tree-sitter-grammars/tree-sitter-xml.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-ini"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-ini
+	url = https://github.com/justinmk/tree-sitter-ini.git
+[submodule "language-treesitter/src/main/cpp/grammars/tree-sitter-sql"]
+	path = language-treesitter/src/main/cpp/grammars/tree-sitter-sql
+	url = https://github.com/DerekStride/tree-sitter-sql.git

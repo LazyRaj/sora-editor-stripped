@@ -41,7 +41,14 @@ fun TsThemeBuilder.applyDefaultTheme() {
         "conditional",
         "exception",
         "storageclass",
-        "text.title"
+        "type.qualifier",
+        "charset",
+        "import",
+        "keyframes",
+        "media",
+        "supports",
+        "text.title",
+        "markup.heading"
     )
 
     TextStyle.makeStyle(EditorColorScheme.COMMENT, 0, false, true, false) applyTo arrayOf(
@@ -54,6 +61,7 @@ fun TsThemeBuilder.applyDefaultTheme() {
     TextStyle.makeStyle(EditorColorScheme.LITERAL) applyTo arrayOf(
         "string",
         "string.special",
+        "string.special.symbol",
         "string.escape",
         "string.regex",
         "character",
@@ -62,7 +70,9 @@ fun TsThemeBuilder.applyDefaultTheme() {
         "boolean",
         "escape",
         "text.literal",
-        "text.uri"
+        "text.uri",
+        "markup.raw",
+        "markup.link"
     )
 
     TextStyle.makeStyle(EditorColorScheme.FUNCTION_NAME) applyTo arrayOf(
@@ -94,6 +104,7 @@ fun TsThemeBuilder.applyDefaultTheme() {
         "variable.builtin",
         "variable.parameter",
         "variable.member",
+        "parameter",
         "field"
     )
 
@@ -102,7 +113,12 @@ fun TsThemeBuilder.applyDefaultTheme() {
         "punctuation",
         "punctuation.delimiter",
         "punctuation.bracket",
-        "punctuation.special"
+        "punctuation.special",
+        "embedded"
+    )
+
+    TextStyle.makeStyle(EditorColorScheme.HTML_TAG) applyTo arrayOf(
+        "tag"
     )
 
     TextStyle.makeStyle(EditorColorScheme.ANNOTATION) applyTo arrayOf(
