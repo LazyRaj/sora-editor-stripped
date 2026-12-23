@@ -1,3 +1,6 @@
-# Keep tree-sitter JNI classes and fields accessed by native code
+# Keep tree-sitter JNI classes, callbacks, and fields accessed by native code
 -keep class io.github.rosemoe.sora.editor.ts.binding.** { *; }
--keep class io.github.rosemoe.sora.editor.ts.binding.TSGrammar { *; }
+
+# Keep auto-generated grammar wrappers whose C shims bind via Java_*_nativeLanguage
+-keep class io.github.rosemoe.sora.editor.ts.grammars.** { *; }
+
