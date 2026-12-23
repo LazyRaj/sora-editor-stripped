@@ -80,9 +80,68 @@ On the next build:
    - Single-grammar repos: `<repo>/src/parser.c`
    - Multi-grammar repos: `<repo>/<sublang>/src/parser.c`
    It detects `scanner.c` or `scanner.cc`, extracts the exact `tree_sitter_<lang>()` C symbol from `parser.c`, generates a tiny JNI shim, and builds `libts-<slug>.so`.
-2. **Gradle (`generateTreeSitterGrammars`)** runs before `preBuild` and generates into `build/generated/source/tsGrammars/kotlin/`:
+2. **Gradle (`generateTreeSitterGrammars`)** runs before compilation and generates into `build/generated/source/tsGrammars/kotlin/` (never into `src/main/java/`):
    - `io.github.rosemoe.sora.editor.ts.grammars.TreeSitter<PascalName>` (e.g. `TreeSitterJava`, `TreeSitterTypescript`, `TreeSitterTsx`, `TreeSitterCSharp`)
-   - `io.github.rosemoe.sora.editor.ts.grammars.TSGrammars` registry (`TSGrammars.byName("java")`, `TSGrammars.all`).
+   - `io.github.rosemoe.sora.editor.ts.grammars.TSGrammars` registry with:
+     - `TSGrammars.names: Set<String>` — inspect bundled IDs without loading any `.so`
+     - `TSGrammars.byName("java")` — lazy `when` dispatch that loads **only** the requested grammar's `.so`
+     - `TSGrammars.all: Map<String, TSGrammar>` — lazy map of all bundled grammars (avoid in startup paths)
+
+`CMakeLists.txt` uses `CONFIGURE_DEPENDS` on `file(GLOB ...)` so adding or removing a grammar directory automatically triggers CMake reconfiguration.
+
+### Currently Bundled Grammars
+
+| Language ID | Submodule | Native Library | Extensions / Filenames |
+| :--- | :--- | :--- | :--- |
+| `python` | `tree-sitter-python` | `libts-python.so` | `py`, `pyi`, `pyw` |
+| `rust` | `tree-sitter-rust` | `libts-rust.so` | `rs` |
+| `c` | `tree-sitter-c` | `libts-c.so` | `c`, `h` |
+| `cpp` | `tree-sitter-cpp` | `libts-cpp.so` | `cpp`, `cc`, `cxx`, `hpp`, `hh`, `hxx` |
+| `toml` | `tree-sitter-toml` | `libts-toml.so` | `toml` |
+| `markdown` | `tree-sitter-markdown` | `libts-markdown.so` (+ `libts-markdown-inline.so`) | `md`, `markdown` |
+| `cmake` | `tree-sitter-cmake` | `libts-cmake.so` | `cmake`, `CMakeLists.txt`, `CMakeCache.txt` |
+| `json` | `tree-sitter-json` | `libts-json.so` | `json`, `jsonc` |
+| `make` | `tree-sitter-make` | `libts-make.so` | `mk`, `make`, `makefile`, `Makefile*`, `GNUmakefile` |
+| `yaml` | `tree-sitter-yaml` | `libts-yaml.so` | `yaml`, `yml` |
+
+### Complete Checklist: What Code to Add/Change for a New Grammar
+
+Even though CMake and Gradle auto-generate the `.so` and `TreeSitter*` bindings, exposing a new language through `BuiltinTsLanguages` takes these steps:
+
+1. **Add the grammar repository as a git submodule** under `src/main/cpp/grammars/`:
+   ```bash
+   git submodule add --depth 1 https://github.com/<org>/tree-sitter-<lang>.git \
+       language-treesitter/src/main/cpp/grammars/tree-sitter-<lang>
+   ```
+   Nothing needs to be edited in `CMakeLists.txt` or `build.gradle.kts` — both auto-detect `src/parser.c` (and `<sublang>/src/parser.c` for multi-grammar repos) and generate `libts-<slug>.so` + `TreeSitter<PascalName>`.
+
+2. **Add `.scm` query assets** under `src/main/assets/treesitter/<id>/`:
+   - `highlights.scm` *(required for syntax highlighting)* — usually copied from `<grammar-repo>/queries/highlights.scm`
+   - `blocks.scm` *(optional, for code folding & indent guides)* — nodes tagged `@fold`
+   - `brackets.scm` *(optional, for bracket matching)* — pairs tagged `@editor.brackets.open` / `@editor.brackets.close`
+   - `locals.scm` *(optional, for scope/reference tracking)*
+   > **Note:** Keep `.scm` files ASCII-only (`TsLanguageSpec` rejects characters `> 0xFF`).
+
+3. **Map any new highlight capture names** (only if the grammar's `highlights.scm` uses captures not already covered):
+   - File: `src/main/java/io/github/rosemoe/sora/editor/ts/languages/DefaultTsTheme.kt`
+   - Add the new capture name (e.g. `"text.title"`, `"string.special.key"`) to the matching `EditorColorScheme.*` rule array.
+
+4. **Register the language and its extensions** in `BuiltinTsLanguages`:
+   - File: `src/main/java/io/github/rosemoe/sora/editor/ts/languages/BuiltinTsLanguages.kt`
+   - Add `"<id>"` to `supportedLanguages`.
+   - Add its file extension(s) to `supportedExtensions` and `supportedExtensionMap` (lowercase, without leading dot).
+   - If the language uses special filenames without unique extensions (like `CMakeLists.txt` or `Makefile`), add a branch in `languageIdForFileName(fileName)`.
+   - Optionally add a convenience helper `create<Lang>(context, themeDescription)`.
+
+5. **Add symbol pairs / snippets (optional):**
+   - File: `src/main/java/io/github/rosemoe/sora/editor/ts/languages/BuiltinTsSnippets.kt` (`BuiltinTsConfig`)
+   - Add custom bracket/comment pairs in `symbolPairsFor(id)` and snippet templates in `snippetsFor(id)`.
+
+6. **Rebuild cleanly once** so CMake compiles and packages the new `libts-<slug>.so` into the APK:
+   ```bash
+   ../gradlew :editor:language-treesitter:clean :app:assembleDebug
+   ```
+   (From the app side, `BuiltinTsLanguages.forFileName(context, file.name)` will now automatically pick up the new language — no app-code changes needed.)
 
 ### Manual Grammar Integration (Optional)
 
