@@ -32,6 +32,7 @@ import io.github.rosemoe.sora.lsp.events.AsyncEventListener
 import io.github.rosemoe.sora.lsp.events.EventContext
 import io.github.rosemoe.sora.lsp.events.EventType
 import io.github.rosemoe.sora.lsp.events.getByClass
+import io.github.rosemoe.sora.lsp.utils.captureContentSnapshot
 import io.github.rosemoe.sora.lsp.utils.createDidChangeTextDocumentParams
 import io.github.rosemoe.sora.lsp.utils.createRange
 import io.github.rosemoe.sora.lsp.utils.createTextDocumentContentChangeEvent
@@ -109,13 +110,27 @@ class DocumentChangeEvent : AsyncEventListener() {
     ): DidChangeTextDocumentParams {
         val kind = editor.textDocumentSyncKind
         val isFullSync = kind == TextDocumentSyncKind.None || kind == TextDocumentSyncKind.Full
+        if (!isFullSync) {
+            return editor.uri.createDidChangeTextDocumentParams(
+                createIncrementTextDocumentContentChangeEvent(editor, data)
+            ).also {
+                editor.syncedContentVersion = editor.editor?.text?.documentVersion ?: -1L
+            }
+        }
 
-        return editor.uri.createDidChangeTextDocumentParams(
-            if (isFullSync) createFullTextDocumentContentChangeEvent(editor) else createIncrementTextDocumentContentChangeEvent(
-                editor,
-                data
+        val snapshot = editor.captureContentSnapshot()
+        val params = if (snapshot != null) {
+            editor.uri.createDidChangeTextDocumentParams(
+                listOf(editor.uri.createTextDocumentContentChangeEvent(snapshot.first))
             )
-        )
+        } else {
+            editor.uri.createDidChangeTextDocumentParams(
+                createFullTextDocumentContentChangeEvent(editor)
+            )
+        }
+        editor.syncedContentVersion =
+            snapshot?.second ?: editor.editor?.text?.documentVersion ?: -1L
+        return params
     }
 }
 

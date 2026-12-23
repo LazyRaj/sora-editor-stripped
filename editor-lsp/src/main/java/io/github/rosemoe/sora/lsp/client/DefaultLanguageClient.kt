@@ -30,6 +30,7 @@ import io.github.rosemoe.sora.lsp.events.EventContext
 import io.github.rosemoe.sora.lsp.events.EventType
 import io.github.rosemoe.sora.lsp.events.workspace.workSpaceApplyEdit
 import io.github.rosemoe.sora.lsp.utils.FileUri
+import io.github.rosemoe.sora.lsp.utils.getCurrentVersion
 import io.github.rosemoe.sora.lsp.utils.getLastDiagnosticVersion
 import io.github.rosemoe.sora.lsp.utils.recordDiagnosticVersion
 import io.github.rosemoe.sora.lsp.utils.toFileUri
@@ -115,10 +116,11 @@ open class DefaultLanguageClient(protected val context: ClientContext) :
         val targetUri = editor?.uri ?: rawUri
 
         val incomingVersion = publishDiagnosticsParams.version
-        val incomingDiagnostics = publishDiagnosticsParams.diagnostics
-        val lastVer = getLastDiagnosticVersion(targetUri)
+        val incomingDiagnostics = publishDiagnosticsParams.diagnostics ?: emptyList()
         if (incomingVersion != null) {
-            if (incomingVersion < lastVer) {
+            val lastVer = getLastDiagnosticVersion(targetUri)
+            val currentVer = getCurrentVersion(targetUri)
+            if (incomingVersion < lastVer || incomingVersion < currentVer) {
                 return
             }
             recordDiagnosticVersion(targetUri, incomingVersion)
@@ -126,7 +128,7 @@ open class DefaultLanguageClient(protected val context: ClientContext) :
 
         diagnosticsContainer.setDiagnostics(targetUri, incomingDiagnostics)
 
-        editor?.onDiagnosticsUpdate(incomingVersion)
+        editor?.onDiagnosticsUpdate(incomingDiagnostics, incomingVersion)
     }
 
     override fun refreshDiagnostics(): CompletableFuture<Void> {

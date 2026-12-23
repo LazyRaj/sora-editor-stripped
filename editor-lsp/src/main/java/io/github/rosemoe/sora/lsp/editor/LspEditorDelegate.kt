@@ -26,6 +26,7 @@
 
 package io.github.rosemoe.sora.lsp.editor
 
+import android.util.Log
 import androidx.annotation.WorkerThread
 import io.github.rosemoe.sora.lsp.client.languageserver.ServerStatus
 import io.github.rosemoe.sora.lsp.client.languageserver.requestmanager.AggregatedRequestManager
@@ -80,28 +81,50 @@ internal class LspEditorDelegate(private val editor: LspEditor) {
     fun connectAll(): ServerCapabilities? {
         refreshSessions()
         var lastCapabilities: ServerCapabilities? = null
+        val connectedWrappers = linkedSetOf<LanguageServerWrapper>()
 
         for (info in sessionInfos) {
-            info.wrapper.start()
-            val capabilities = info.wrapper.getServerCapabilities()
-
-            info.wrapper.connect(editor)
-            lastCapabilities = capabilities ?: lastCapabilities
+            val capabilities = try {
+                info.wrapper.start()
+                val serverCapabilities = info.wrapper.getServerCapabilities()
+                if (serverCapabilities == null) {
+                    Log.w(TAG, "Language server '${info.definition.name}' failed to initialize")
+                    null
+                } else {
+                    info.wrapper.connect(editor)
+                    if (info.wrapper.status == ServerStatus.INITIALIZED) {
+                        connectedWrappers.add(info.wrapper)
+                        serverCapabilities
+                    } else {
+                        Log.w(
+                            TAG,
+                            "Language server '${info.definition.name}' stopped during connect " +
+                                "(status=${info.wrapper.status})"
+                        )
+                        null
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Language server '${info.definition.name}' connection failed", e)
+                null
+            }
+            if (capabilities != null) {
+                lastCapabilities = capabilities
+            }
         }
 
-        val initializedWrappers = sessionInfos
-            .filter { it.wrapper.status == ServerStatus.INITIALIZED }
-            .map { it.wrapper }
-            .toSet()
-
-        aggregatedRequestManager.updateSessions(initializedWrappers)
-
+        aggregatedRequestManager.updateSessions(connectedWrappers)
         return aggregatedRequestManager.capabilities ?: lastCapabilities
     }
 
     fun disconnectAll() {
         sessionInfos.forEach { it.wrapper.disconnect(editor) }
         sessionInfos.clear()
+        aggregatedRequestManager.updateSessions(emptySet())
+    }
+
+    private companion object {
+        private const val TAG = "LspEditorDelegate"
     }
 
     val primaryWrapper: LanguageServerWrapper?

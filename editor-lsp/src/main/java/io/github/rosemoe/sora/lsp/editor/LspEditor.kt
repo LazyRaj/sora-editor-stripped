@@ -48,6 +48,7 @@ import io.github.rosemoe.sora.lsp.events.workspace.setTrace
 import io.github.rosemoe.sora.lsp.requests.Timeout
 import io.github.rosemoe.sora.lsp.requests.Timeouts
 import io.github.rosemoe.sora.lsp.utils.FileUri
+import io.github.rosemoe.sora.lsp.utils.captureDocumentVersion
 import io.github.rosemoe.sora.lsp.utils.clearVersions
 import io.github.rosemoe.sora.text.CharPosition
 import io.github.rosemoe.sora.widget.CodeEditor
@@ -97,6 +98,10 @@ class LspEditor(
 
     @Volatile
     internal var pendingDidChangeJob: Job? = null
+
+    /** Content documentVersion represented by the most recently sent didOpen/didChange. */
+    @Volatile
+    internal var syncedContentVersion: Long = -1L
 
     private val disposeLock = Any()
 
@@ -247,15 +252,17 @@ class LspEditor(
             editor?.let { uiDelegate.attachEditor(it) }
 
             currentLanguage?.let { language ->
-                if (capabilities.documentFormattingProvider?.left != false || capabilities.documentFormattingProvider?.right != null) {
+                if (isCapabilityEnabled(capabilities.documentFormattingProvider)) {
                     language.formatter = LspFormatter(language)
                 }
             }
 
-            if (capabilities.inlayHintProvider?.left != false || capabilities.inlayHintProvider?.right != null) {
+            if (isCapabilityEnabled(capabilities.inlayHintProvider)) {
                 requestInlayHint(CharPosition(0, 0))
             }
-            requestDocumentColor()
+            if (isCapabilityEnabled(capabilities.colorProvider)) {
+                requestDocumentColor()
+            }
 
             status = LspEditorStatus.CONNECTED
             if (capabilities.diagnosticProvider != null) {
@@ -529,6 +536,7 @@ class LspEditor(
     }
 
     suspend fun requestDocumentDiagnostics() {
+        val documentVersionBefore = captureDocumentVersion()
         val context = eventManager.emitAsync(EventType.queryDocumentDiagnostics)
         if (context.getOrNull<Boolean>("retry") == true) {
             val attempt = diagnosticsRetryAttempt
@@ -546,12 +554,27 @@ class LspEditor(
             return
         }
         if (report.isRelatedFullDocumentDiagnosticReport) {
-            project.diagnosticsContainer.setDiagnostics(uri, report.left.items ?: emptyList())
-            onDiagnosticsUpdate()
+            if (documentVersionBefore != null && captureDocumentVersion() != documentVersionBefore) {
+                scheduleDiagnosticsRefresh(delayMs = 80L)
+                return
+            }
+            val items = report.left.items ?: emptyList()
+            project.diagnosticsContainer.setDiagnostics(uri, items)
+            onDiagnosticsUpdate(items)
         }
     }
 
+    private fun isCapabilityEnabled(capability: Either<Boolean, *>?): Boolean {
+        if (capability == null) return false
+        return (capability.isLeft && capability.left == true) ||
+            (capability.isRight && capability.right != null)
+    }
+
     fun onDiagnosticsUpdate(version: Int? = null) {
+        publishDiagnostics(diagnostics, version)
+    }
+
+    fun onDiagnosticsUpdate(diagnostics: List<Diagnostic>, version: Int? = null) {
         publishDiagnostics(diagnostics, version)
     }
 

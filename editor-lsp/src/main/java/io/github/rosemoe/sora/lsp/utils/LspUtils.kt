@@ -123,10 +123,15 @@ fun Range.asTextRange(): TextRange = textRange
 
 fun LspEditor.createDidOpenTextDocumentParams(): DidOpenTextDocumentParams {
     lastDiagnosticVersionMap.remove(this.uri)
+    val snapshot = captureContentSnapshot()
     val params = DidOpenTextDocumentParams()
     params.textDocument = TextDocumentItem(
-        this.uri.toFileUri(), this.languageId ?: this.fileExt, getVersion(this.uri), editorContent
+        this.uri.toFileUri(),
+        this.languageId ?: this.fileExt,
+        getVersion(this.uri),
+        snapshot?.first ?: editorContent,
     )
+    syncedContentVersion = snapshot?.second ?: captureDocumentVersion() ?: -1L
     return params
 }
 
@@ -155,7 +160,7 @@ fun FileUri.createCompletionParams(
 fun LspEditor.createDidSaveTextDocumentParams(): DidSaveTextDocumentParams {
     val params = DidSaveTextDocumentParams()
     params.textDocument = uri.createTextDocumentIdentifier()
-    params.text = editorContent
+    params.text = captureContentSnapshot()?.first ?: editorContent
     return params
 }
 
@@ -166,25 +171,37 @@ fun Position.getIndex(editor: CodeEditor): Int {
     return editor.text.getCharIndex(safeLine, character.coerceIn(0, maxCol))
 }
 
+private fun Position.getValidIndexOrNull(editor: CodeEditor): Int? {
+    if (line < 0 || line >= editor.lineCount) return null
+    val columnCount = editor.text.getColumnCount(line)
+    if (character < 0 || character > columnCount) return null
+    return editor.text.getCharIndex(line, character)
+}
+
 internal fun List<Diagnostic>.transformToEditorDiagnostics(editor: CodeEditor): List<DiagnosticRegion> {
     val result = ArrayList<DiagnosticRegion>(size)
     var id = 0L
     for (diagnosticSource in this) {
-        val message = if (diagnosticSource.message.isLeft) {
-            diagnosticSource.message.left
-        } else {
-            // TODO Support markdown in editor core
-            diagnosticSource.message.right.value
+        val range = diagnosticSource.range ?: continue
+        val start = range.start ?: continue
+        val end = range.end ?: continue
+        val startIdx = start.getValidIndexOrNull(editor) ?: continue
+        val endIdx = end.getValidIndexOrNull(editor) ?: continue
+        if (endIdx < startIdx) continue
+        val rawMessage = diagnosticSource.message
+        val message = when {
+            rawMessage == null -> ""
+            rawMessage.isLeft -> rawMessage.left.orEmpty()
+            else -> rawMessage.right?.value.orEmpty()
         }
-        val startIdx = diagnosticSource.range.start.getIndex(editor)
-        val endIdx = diagnosticSource.range.end.getIndex(editor).coerceAtLeast(startIdx)
+        val severity = diagnosticSource.severity ?: DiagnosticSeverity.Error
         val diagnostic = DiagnosticRegion(
             startIdx,
             endIdx,
-            diagnosticSource.severity.toEditorLevel(),
+            severity.toEditorLevel(),
             id++,
             DiagnosticDetail(
-                diagnosticSource.severity.name, message, null, diagnosticSource
+                severity.name, message, null, diagnosticSource
             )
         )
         result.add(diagnostic)
@@ -202,6 +219,33 @@ fun DiagnosticSeverity.toEditorLevel(): Short {
 
 private fun getVersion(fileUri: FileUri): Int {
     return versionMap.computeIfAbsent(fileUri) { AtomicInteger(0) }.incrementAndGet()
+}
+
+internal fun getCurrentVersion(fileUri: FileUri): Int {
+    return versionMap[fileUri]?.get() ?: 0
+}
+
+internal fun LspEditor.captureContentSnapshot(): Pair<String, Long>? {
+    val content = editor?.text ?: return null
+    content.lock(false)
+    try {
+        val version = content.documentVersion
+        val builder = StringBuilder(content.length)
+        content.appendToStringBuilder(builder)
+        return builder.toString() to version
+    } finally {
+        content.unlock(false)
+    }
+}
+
+internal fun LspEditor.captureDocumentVersion(): Long? {
+    val content = editor?.text ?: return null
+    content.lock(false)
+    return try {
+        content.documentVersion
+    } finally {
+        content.unlock(false)
+    }
 }
 
 internal fun getLastDiagnosticVersion(fileUri: FileUri): Int {

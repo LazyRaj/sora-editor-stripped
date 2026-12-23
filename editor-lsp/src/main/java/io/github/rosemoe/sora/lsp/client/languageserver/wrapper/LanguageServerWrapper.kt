@@ -57,6 +57,7 @@ import org.eclipse.lsp4j.DidChangeWatchedFilesCapabilities
 import org.eclipse.lsp4j.DocumentHighlightCapabilities
 import org.eclipse.lsp4j.ExecuteCommandCapabilities
 import org.eclipse.lsp4j.FormattingCapabilities
+import org.eclipse.lsp4j.GeneralClientCapabilities
 import org.eclipse.lsp4j.HoverCapabilities
 import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.InitializeResult
@@ -111,10 +112,12 @@ class LanguageServerWrapper(
     var requestManager: RequestManager? = null
         private set
 
+    @Volatile
     private var effectiveCapabilities: ServerCapabilities? = null
 
     private var initializeResult: InitializeResult? = null
     private var launcherFuture: Future<*>? = null
+    private var executorService: java.util.concurrent.ExecutorService? = null
     private var initializeFuture: CompletableFuture<InitializeResult>? = null
     private var capabilitiesAlreadyRequested = false
 
@@ -217,7 +220,8 @@ class LanguageServerWrapper(
 
                 val initParams = getInitParams()
                 // using for lsp
-                val executorService = Executors.newCachedThreadPool()
+                val executor = Executors.newCachedThreadPool()
+                executorService = executor
 
                 val wrapperRef = WeakReference(this@LanguageServerWrapper)
                 eventHandler = EventHandler(
@@ -229,7 +233,7 @@ class LanguageServerWrapper(
 
                 val launcher = LSPLauncher
                     .createClientLauncher(
-                        client, inputStream, outputStream, executorService,
+                        client, inputStream, outputStream, executor,
                         eventHandler
                     )
 
@@ -253,6 +257,13 @@ class LanguageServerWrapper(
                             val fallbackCapabilities = serverDefinition.expectedCapabilities()
                             val mergedCapabilities =
                                 mergeCapabilities(res.capabilities, fallbackCapabilities)
+                            val positionEncoding = mergedCapabilities.positionEncoding
+                            if (positionEncoding != null && !positionEncoding.equals("utf-16", ignoreCase = true)) {
+                                Log.w(
+                                    TAG,
+                                    "Server $serverDefinition negotiated unsupported positionEncoding=$positionEncoding"
+                                )
+                            }
                             effectiveCapabilities = mergedCapabilities
                             res.capabilities = mergedCapabilities
 
@@ -277,7 +288,7 @@ class LanguageServerWrapper(
                             return@thenApply res
                         }
 
-            } catch (e: IOException) {
+            } catch (e: Exception) {
                 Log.w(TAG, "Failed to start $serverDefinition ; $projectRootPath", e)
                 serverDefinition.eventListener.onHandlerException(
                     LSPException("Failed to start $serverDefinition ; $projectRootPath", e)
@@ -316,6 +327,8 @@ class LanguageServerWrapper(
                 Log.w(TAG, "Exception occurred while trying to shut down", e)
             } finally {
                 launcherFuture?.cancel(true)
+                executorService?.shutdownNow()
+                executorService = null
                 serverDefinition.stop(project.projectUri.path)
                 for (ed in connectedEditors.toList()) {
                     disconnect(ed)
@@ -325,6 +338,7 @@ class LanguageServerWrapper(
                 capabilitiesAlreadyRequested = false
                 initializeResult = null
                 initializeFuture = null
+                effectiveCapabilities = null
                 languageServer = null
                 eventHandler = null
                 status = ServerStatus.STOPPED(reason)
@@ -387,6 +401,10 @@ class LanguageServerWrapper(
             workDoneProgress = true
         }
 
+        val generalClientCapabilities = GeneralClientCapabilities().apply {
+            positionEncodings = listOf("utf-16")
+        }
+
         initParams.apply {
             capabilities =
                 ClientCapabilities(
@@ -394,7 +412,9 @@ class LanguageServerWrapper(
                     textDocumentClientCapabilities,
                     windowClientCapabilities,
                     null
-                )
+                ).apply {
+                    general = generalClientCapabilities
+                }
             initializationOptions =
                 serverDefinition.getInitializationOptions(URI.create(initParams.rootUri))
         }
@@ -456,21 +476,23 @@ class LanguageServerWrapper(
         localInitializeFuture.get(Timeout[Timeouts.INIT, serverDefinition].toLong(), TimeUnit.MILLISECONDS)
 
         try {
-            val syncOptions =
-                capabilities.textDocumentSync ?: return
-
             connectedEditors.add(editor)
             synchronized(readyToConnect) { readyToConnect.remove(editor) }
-            var textDocumentSyncKind =
-                if (syncOptions.isLeft) syncOptions.left else syncOptions.right
-                    .change
-
-            textDocumentSyncKind =
-                textDocumentSyncKind ?: TextDocumentSyncKind.Full
+            val syncOptions = capabilities.textDocumentSync
+            val serverSyncKind = when {
+                syncOptions == null -> TextDocumentSyncKind.Full
+                syncOptions.isLeft -> syncOptions.left
+                else -> syncOptions.right?.change
+            } ?: TextDocumentSyncKind.Full
 
             editor.textDocumentSyncKind =
-                if (textDocumentSyncKind != TextDocumentSyncKind.Incremental || editor.textDocumentSyncKind != TextDocumentSyncKind.Incremental)
-                    TextDocumentSyncKind.Full else textDocumentSyncKind
+                if (serverSyncKind != TextDocumentSyncKind.Incremental ||
+                    editor.textDocumentSyncKind != TextDocumentSyncKind.Incremental
+                ) {
+                    TextDocumentSyncKind.Full
+                } else {
+                    serverSyncKind
+                }
 
             val completionTriggers = capabilities.completionProvider
                 ?.triggerCharacters ?: emptyList()
@@ -550,8 +572,9 @@ class LanguageServerWrapper(
             return primary
         }
         val merged = ServerCapabilities()
-        merged.override(primary)
+        // Fallback fills gaps only; real server capabilities always win.
         merged.override(fallback)
+        merged.override(primary)
         return merged
     }
 }
