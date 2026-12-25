@@ -264,6 +264,9 @@ class LspEditor(
             if (isCapabilityEnabled(capabilities.inlayHintProvider)) {
                 requestInlayHint(CharPosition(0, 0))
             }
+            if (capabilities.codeLensProvider != null) {
+                requestCodeLens()
+            }
             if (isCapabilityEnabled(capabilities.colorProvider)) {
                 requestDocumentColor()
             }
@@ -609,6 +612,10 @@ class LspEditor(
 
     internal fun showInlayHints(inlayHints: List<org.eclipse.lsp4j.InlayHint>?) {
         uiDelegate.showInlayHints(inlayHints)
+    }
+
+    internal fun showCodeLenses(codeLenses: List<org.eclipse.lsp4j.CodeLens>?) {
+        uiDelegate.showCodeLenses(codeLenses)
     }
 
     internal fun showDocumentColors(documentColors: List<ColorInformation>?) {

@@ -163,7 +163,23 @@ class LspLanguage(var editor: LspEditor) : Language {
     }
 
     override fun getIndentAdvance(content: ContentReference, line: Int, column: Int): Int {
-        return wrapperLanguage?.interruptionLevel ?: 0
+        return wrapperLanguage?.getIndentAdvance(content, line, column) ?: 0
+    }
+
+    override fun getIndentAdvance(
+        content: ContentReference,
+        line: Int,
+        column: Int,
+        spaceCountOnLine: Int,
+        tabCountOnLine: Int,
+    ): Int {
+        return wrapperLanguage?.getIndentAdvance(
+            content,
+            line,
+            column,
+            spaceCountOnLine,
+            tabCountOnLine,
+        ) ?: 0
     }
 
     override fun useTab(): Boolean {

@@ -30,6 +30,7 @@ import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.event.EventReceiver
 import io.github.rosemoe.sora.event.Unsubscribe
 import io.github.rosemoe.sora.lsp.editor.LspEditor
+import io.github.rosemoe.sora.lsp.editor.requestCodeLens
 import io.github.rosemoe.sora.lsp.editor.requestDocumentColor
 import io.github.rosemoe.sora.lsp.editor.requestInlayHint
 import io.github.rosemoe.sora.lsp.events.EventType
@@ -139,6 +140,7 @@ class LspEditorContentChangeEvent(private val editor: LspEditor) :
 
             // request inlay hint
             editor.requestInlayHint(event.changeStart)
+            editor.requestCodeLens()
             editor.requestDocumentColor()
         }
     }

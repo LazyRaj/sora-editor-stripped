@@ -37,6 +37,7 @@ import io.github.rosemoe.sora.lsp.events.completion.CompletionEvent
 import io.github.rosemoe.sora.lsp.events.diagnostics.PublishDiagnosticsEvent
 import io.github.rosemoe.sora.lsp.events.diagnostics.QueryDocumentDiagnosticsEvent
 import io.github.rosemoe.sora.lsp.events.document.ApplyEditsEvent
+import io.github.rosemoe.sora.lsp.events.codelens.CodeLensEvent
 import io.github.rosemoe.sora.lsp.events.document.DocumentChangeEvent
 import io.github.rosemoe.sora.lsp.events.document.DocumentCloseEvent
 import io.github.rosemoe.sora.lsp.events.document.DocumentOpenEvent
@@ -207,7 +208,7 @@ class LspProject(
             ::RangeFormattingEvent, ::QueryDocumentDiagnosticsEvent,
             ::DocumentOpenEvent, ::HoverEvent, ::CodeActionEvent,
             ::WorkSpaceApplyEditEvent, ::WorkSpaceExecuteCommand,
-            ::InlayHintEvent, ::DocumentHighlightEvent,
+            ::InlayHintEvent, ::CodeLensEvent, ::DocumentHighlightEvent,
             ::DocumentColorEvent, ::DefinitionEvent, ::ReferencesEvent,
             ::PrepareRenameEvent, ::RenameEvent, ::CancelProgressEvent,
             ::SetTraceEvent

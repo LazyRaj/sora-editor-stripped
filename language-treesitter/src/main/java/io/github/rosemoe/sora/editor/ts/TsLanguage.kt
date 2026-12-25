@@ -30,9 +30,12 @@ import io.github.rosemoe.sora.lang.Language
 import io.github.rosemoe.sora.lang.QuickQuoteHandler
 import io.github.rosemoe.sora.lang.completion.CompletionPublisher
 import io.github.rosemoe.sora.lang.format.Formatter
+import io.github.rosemoe.sora.lang.smartEnter.NewlineHandleResult
 import io.github.rosemoe.sora.lang.smartEnter.NewlineHandler
 import io.github.rosemoe.sora.text.CharPosition
+import io.github.rosemoe.sora.text.Content
 import io.github.rosemoe.sora.text.ContentReference
+import io.github.rosemoe.sora.text.TextUtils
 import io.github.rosemoe.sora.widget.SymbolPairMatch
 
 /**
@@ -96,7 +99,25 @@ open class TsLanguage(
         // Nothing
     }
 
-    override fun getIndentAdvance(content: ContentReference, line: Int, column: Int) = 0
+    override fun getIndentAdvance(content: ContentReference, line: Int, column: Int): Int {
+        val text = content.getLine(line)
+        val end = column.coerceIn(0, text.length)
+        var lastNonWs = end - 1
+        while (lastNonWs >= 0 && text[lastNonWs].isWhitespace()) lastNonWs--
+        if (lastNonWs < 0) return 0
+        val lastChar = text[lastNonWs]
+        if (lastChar == ':') {
+            return INDENT_WIDTH
+        }
+        var balance = 0
+        for (i in 0..lastNonWs) {
+            when (text[i]) {
+                '{', '(', '[' -> balance++
+                '}', ')', ']' -> if (balance > 0) balance--
+            }
+        }
+        return if (balance > 0) balance * INDENT_WIDTH else 0
+    }
 
     override fun useTab() = tab
 
@@ -104,12 +125,64 @@ open class TsLanguage(
 
     override val symbolPairs: SymbolPairMatch? get() = EmptyLanguage.EMPTY_SYMBOL_PAIRS
 
-    override val newlineHandlers: Array<NewlineHandler>? get() = emptyArray()
+    private val defaultNewlineHandlers: Array<NewlineHandler> by lazy {
+        arrayOf(TsBracketNewlineHandler())
+    }
+
+    override val newlineHandlers: Array<NewlineHandler>? get() = defaultNewlineHandlers
 
     override val quickQuoteHandler: QuickQuoteHandler? get() = null
 
     override fun destroy() {
         languageSpec.close()
+    }
+
+    private inner class TsBracketNewlineHandler : NewlineHandler {
+        override fun matchesRequirement(
+            text: Content,
+            position: CharPosition,
+            style: io.github.rosemoe.sora.lang.styling.Styles?,
+        ): Boolean {
+            val line = text.getLine(position.line)
+            val before = previousNonWhitespaceChar(line, position.column)
+            val after = nextNonWhitespaceChar(line, position.column)
+            return (before == '{' && after == '}') ||
+                (before == '(' && after == ')') ||
+                (before == '[' && after == ']')
+        }
+
+        override fun handleNewline(
+            text: Content,
+            position: CharPosition,
+            style: io.github.rosemoe.sora.lang.styling.Styles?,
+            tabSize: Int,
+        ): NewlineHandleResult {
+            val line = text.getLine(position.line)
+            val baseIndent = TextUtils.countLeadingSpaceCount(line, tabSize)
+            val step = if (tabSize > 0) tabSize else INDENT_WIDTH
+            val innerIndent = TextUtils.createIndent(baseIndent + step, tabSize, useTab())
+            val outerIndent = TextUtils.createIndent(baseIndent, tabSize, useTab())
+            val sb = StringBuilder(innerIndent.length + outerIndent.length + 2)
+                .append('\n').append(innerIndent)
+                .append('\n').append(outerIndent)
+            return NewlineHandleResult(sb, outerIndent.length + 1)
+        }
+
+        private fun previousNonWhitespaceChar(line: CharSequence, column: Int): Char? {
+            var i = column.coerceAtMost(line.length) - 1
+            while (i >= 0 && line[i].isWhitespace()) i--
+            return if (i >= 0) line[i] else null
+        }
+
+        private fun nextNonWhitespaceChar(line: CharSequence, column: Int): Char? {
+            var i = column.coerceAtLeast(0)
+            while (i < line.length && line[i].isWhitespace()) i++
+            return if (i < line.length) line[i] else null
+        }
+    }
+
+    private companion object {
+        const val INDENT_WIDTH = 4
     }
 
 }

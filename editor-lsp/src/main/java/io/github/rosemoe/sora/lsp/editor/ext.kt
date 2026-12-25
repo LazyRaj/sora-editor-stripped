@@ -30,10 +30,12 @@ import android.graphics.Color
 import io.github.rosemoe.sora.lang.styling.color.ConstColor
 import io.github.rosemoe.sora.lang.styling.inlayHint.ColorInlayHint
 import io.github.rosemoe.sora.lsp.events.EventType
+import io.github.rosemoe.sora.lsp.events.codelens.codeLens
 import io.github.rosemoe.sora.lsp.events.color.documentColor
 import io.github.rosemoe.sora.lsp.events.inlayhint.inlayHint
 import io.github.rosemoe.sora.lsp.utils.asTextRange
 import io.github.rosemoe.sora.text.CharPosition
+import org.eclipse.lsp4j.CodeLens
 import org.eclipse.lsp4j.ColorInformation
 import org.eclipse.lsp4j.InlayHint
 import kotlin.contracts.ExperimentalContracts
@@ -52,6 +54,12 @@ suspend fun LspEditor.requestDocumentColor() {
     if (!isEnableInlayHint) return
 
     eventManager.emitAsync(EventType.documentColor)
+}
+
+suspend fun LspEditor.requestCodeLens() {
+    if (!isEnableInlayHint) return
+
+    eventManager.emitAsync(EventType.codeLens)
 }
 
 internal fun curvedTextScale(rawScale: Float): Float {
@@ -98,6 +106,15 @@ fun List<ColorInformation>.colorInfoToDisplay() = map {
             )
         ),
         colorRange = it.range.asTextRange()
+    )
+}
+
+fun List<CodeLens>.codeLensToDisplay() = mapNotNull { lens ->
+    val title = lens.command?.title?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+    io.github.rosemoe.sora.lang.styling.inlayHint.TextInlayHint(
+        lens.range.start.line,
+        lens.range.start.character,
+        title
     )
 }
 

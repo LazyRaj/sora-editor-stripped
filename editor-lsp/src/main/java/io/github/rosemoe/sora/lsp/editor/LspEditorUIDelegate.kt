@@ -65,6 +65,7 @@ import io.github.rosemoe.sora.widget.subscribeEvent
 import kotlinx.coroutines.launch
 import org.eclipse.lsp4j.ColorInformation
 import org.eclipse.lsp4j.CodeAction
+import org.eclipse.lsp4j.CodeLens
 import org.eclipse.lsp4j.Command
 import org.eclipse.lsp4j.DocumentHighlight
 import org.eclipse.lsp4j.DocumentHighlightKind
@@ -84,6 +85,7 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
     private var codeActionWindowRef: WeakReference<CodeActionWindow?> = WeakReference(null as CodeActionWindow?)
 
     private var cachedInlayHints: List<InlayHint>? = null
+    private var cachedCodeLenses: List<CodeLens>? = null
     private var cachedHighlights: List<HighlightTextContainer.HighlightText>? = null
     @Volatile
     private var cachedDiagnostics: List<DiagnosticRegion>? = null
@@ -139,11 +141,13 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
                     it.registerInlayHintProvider(this@LspEditorUIDelegate)
                     editor.coroutineScope.launch {
                         editor.requestInlayHint(CharPosition(0, 0))
+                        editor.requestCodeLens()
                         editor.requestDocumentColor()
                     }
                 } else {
                     it.unregisterInlayHintProvider(this@LspEditorUIDelegate)
                     cachedInlayHints = null
+                    cachedCodeLenses = null
                     cachedDocumentColors = null
                 }
             }
@@ -194,6 +198,7 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
             codeEditor.registerInlayHintProvider(this)
             editor.coroutineScope.launch {
                 editor.requestInlayHint(CharPosition(0, 0))
+                editor.requestCodeLens()
                 editor.requestDocumentColor()
             }
         }
@@ -339,6 +344,15 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
         updateInlinePresentations()
     }
 
+    fun showCodeLenses(codeLenses: List<CodeLens>?) {
+        val normalized = codeLenses.normalizeList()
+        if (cachedCodeLenses == normalized) {
+            return
+        }
+        cachedCodeLenses = normalized
+        updateInlinePresentations()
+    }
+
     fun showDocumentColors(documentColors: List<ColorInformation>?) {
         val normalized = documentColors.normalizeList()
         if (cachedDocumentColors == normalized) {
@@ -357,6 +371,7 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
 
     override fun provideInlayHints(container: InlayHintsContainer) {
         cachedInlayHints?.inlayHintToDisplay()?.forEach(container::add)
+        cachedCodeLenses?.codeLensToDisplay()?.forEach(container::add)
         cachedDocumentColors?.colorInfoToDisplay()?.forEach(container::add)
     }
 
@@ -391,6 +406,7 @@ internal class LspEditorUIDelegate(private val editor: LspEditor) : InlayHintPro
 
     private fun resetInlinePresentations() {
         cachedInlayHints = null
+        cachedCodeLenses = null
         cachedDocumentColors = null
         cachedHighlights = null
         cachedDiagnostics = null
