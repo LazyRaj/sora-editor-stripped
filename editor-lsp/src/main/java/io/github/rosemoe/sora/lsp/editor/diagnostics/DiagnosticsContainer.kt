@@ -28,6 +28,10 @@ package io.github.rosemoe.sora.lsp.editor.diagnostics
 import io.github.rosemoe.sora.lsp.utils.FileUri
 import io.github.rosemoe.sora.lsp.utils.asCharPosition
 import io.github.rosemoe.sora.text.CharPosition
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import org.eclipse.lsp4j.Diagnostic
 import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.Range
@@ -41,14 +45,23 @@ class DiagnosticsContainer {
         ConcurrentHashMap<FileUri, CopyOnWriteArrayList<Diagnostic>>()
     }
 
+    private val _changes = MutableStateFlow(0L)
+    val changes: StateFlow<Long> = _changes.asStateFlow()
+
+    private fun markChanged() {
+        _changes.update { it + 1L }
+    }
+
     fun setDiagnostics(uri: FileUri, diagnostics: List<Diagnostic>) {
         diagnosticsMap[uri] = CopyOnWriteArrayList(diagnostics)
+        markChanged()
     }
 
     fun addDiagnostics(uri: FileUri, diagnostics: List<Diagnostic>) {
         diagnostics.forEach {
             findOrReplaceDiagnostic(uri, it)
         }
+        if (diagnostics.isNotEmpty()) markChanged()
     }
 
     private fun findDiagnostic(uri: FileUri, line: Int): Diagnostic? {
@@ -69,6 +82,7 @@ class DiagnosticsContainer {
 
     fun removeDiagnostic(uri: FileUri, diagnostic: Diagnostic) {
         diagnosticsMap[uri]?.remove(diagnostic)
+        markChanged()
     }
 
     fun findDiagnostics(uri: FileUri, range: Range): List<Diagnostic>? {
@@ -146,10 +160,12 @@ class DiagnosticsContainer {
         val diagnostics = diagnosticsMap[uri] ?: CopyOnWriteArrayList()
         findOrReplaceDiagnostic(uri, diagnostic)
         diagnosticsMap[uri] = diagnostics
+        markChanged()
     }
 
     fun clearDiagnostics(uri: FileUri) {
         diagnosticsMap.remove(uri)
+        markChanged()
     }
 
 
@@ -159,6 +175,7 @@ class DiagnosticsContainer {
 
     fun clear() {
         diagnosticsMap.clear()
+        markChanged()
     }
 
 
